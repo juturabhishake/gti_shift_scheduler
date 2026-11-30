@@ -8,6 +8,34 @@ const cors = Cors({
   credentials: true,
 });
 
+const ISSUE_XML_FIELDS = [
+  'Id',
+  'IssueNumber',
+  'DateRaised',
+  'TimeRaised',
+  'RaisedSection',
+  'SubSection',
+  'RaisedPersonId',
+  'RaisedPersonName',
+  'TypeOfRequest',
+  'Description',
+  'EffectsOn',
+  'ResponsibleSection',
+  'FirstLevelInformedId',
+  'FirstLevelInformedName',
+  'ResponsibleSectionHeadId',
+  'ResponsibleSectionHeadName',
+  'PriorityCategory',
+  'ExpectedTargetDate',
+  'SubmissionStatus',
+  'HandlerGivenTarget',
+  'ActualTaskCompletionDate',
+  'TaskCompletionStatusByHandler',
+  'TaskCompletionStatusByPPC',
+  'TaskCompletionPeriod',
+  'UserTag',
+];
+
 function runMiddleware(req, res, fn) {
   return new Promise((resolve, reject) => {
     fn(req, res, (result) => {
@@ -17,13 +45,30 @@ function runMiddleware(req, res, fn) {
   });
 }
 
-function sqlParam(val, isNumeric = false) {
-  if (val === null || val === undefined || val === '') return 'NULL';
-  if (isNumeric) {
-    const num = Number(val);
-    return isNaN(num) ? 'NULL' : String(num);
-  }
-  return `N'${String(val).replace(/'/g, "''")}'`;
+function escapeXml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function buildIssueXml(payload) {
+  const fields = ISSUE_XML_FIELDS.map((field) => {
+    const value = payload[field];
+    if (
+      value !== undefined &&
+      value !== null &&
+      !['string', 'number', 'boolean'].includes(typeof value)
+    ) {
+      throw new TypeError(`${field} must be a scalar value`);
+    }
+
+    return `<${field}>${escapeXml(value ?? '')}</${field}>`;
+  });
+
+  return `<Issue>${fields.join('')}</Issue>`;
 }
 
 export default async function handler(req, res) {
@@ -33,79 +78,35 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+    return res.status(400).json({ error: 'A JSON object payload is required' });
+  }
+
+  let payloadXml;
   try {
-    const {
-      Id = 0,
-      SNo = 0,
-      IssueNumber,
-      DateRaised,
-      TimeRaised,
-      RaisedSection,
-      SubSection,
-      RaisedPersonId,
-      RaisedPersonName,
-      TypeOfRequest,
-      Description,
-      EffectsOn,
-      ResponsibleSection,
-      FirstLevelInformedId,
-      FirstLevelInformedName,
-      ResponsibleSectionHeadId,
-      ResponsibleSectionHeadName,
-      PriorityCategory,
-      ExpectedTargetDate,
-      SubmissionStatus,
-      HandlerGivenTarget,
-      ActualTaskCompletionDate,
-      TaskCompletionStatusByHandler,
-      TaskCompletionStatusByPPC,
-      TaskCompletionPeriod,
-      UserTag = '',
-    } = req.body;
+    payloadXml = buildIssueXml(req.body);
+  } catch (error) {
+    return res.status(400).json({ error: error.message });
+  }
 
-    const cleanId = Id ? parseInt(Id, 10) : 'NULL';
-    const query = `EXEC sp_SaveMajorIssue ` +
-      `@Id = ${cleanId}, ` +
-      `@IssueNumber = ${sqlParam(IssueNumber)}, ` +
-      `@DateRaised = ${sqlParam(DateRaised)}, ` +
-      `@TimeRaised = ${sqlParam(TimeRaised)}, ` +
-      `@RaisedSection = ${sqlParam(RaisedSection)}, ` +
-      `@SubSection = ${sqlParam(SubSection)}, ` +
-      `@RaisedPersonId = ${sqlParam(RaisedPersonId)}, ` +
-      `@RaisedPersonName = ${sqlParam(RaisedPersonName)}, ` +
-      `@TypeOfRequest = ${sqlParam(TypeOfRequest)}, ` +
-      `@Description = ${sqlParam(Description)}, ` +
-      `@EffectsOn = ${sqlParam(EffectsOn)}, ` +
-      `@ResponsibleSection = ${sqlParam(ResponsibleSection)}, ` +
-      `@FirstLevelInformedId = ${sqlParam(FirstLevelInformedId)}, ` +
-      `@FirstLevelInformedName = ${sqlParam(FirstLevelInformedName)}, ` +
-      `@ResponsibleSectionHeadId = ${sqlParam(ResponsibleSectionHeadId)}, ` +
-      `@ResponsibleSectionHeadName = ${sqlParam(ResponsibleSectionHeadName)}, ` +
-      `@PriorityCategory = ${sqlParam(PriorityCategory)}, ` +
-      `@ExpectedTargetDate = ${sqlParam(ExpectedTargetDate)}, ` +
-      `@SubmissionStatus = ${sqlParam(SubmissionStatus)}, ` +
-      `@HandlerGivenTarget = ${sqlParam(HandlerGivenTarget)}, ` +
-      `@ActualTaskCompletionDate = ${sqlParam(ActualTaskCompletionDate)}, ` +
-      `@TaskCompletionStatusByHandler = ${sqlParam(TaskCompletionStatusByHandler)}, ` +
-      `@TaskCompletionStatusByPPC = ${sqlParam(TaskCompletionStatusByPPC)}, ` +
-      `@TaskCompletionPeriod = ${sqlParam(TaskCompletionPeriod)}, ` +
-      `@UserTag = ${sqlParam(UserTag)}`;
-
-    const result = await prisma.$queryRawUnsafe(query);
+  try {
+    const result = await prisma.$queryRaw`
+      EXEC dbo.sp_SaveMajorIssue @Payload = ${payloadXml}
+    `;
 
     const row = result && result[0] ? result[0] : {};
-    const savedId = row.NewId || row.Id || row.id || Id;
-    const issueNum = row.IssueNumber || IssueNumber;
+    const savedId = row.NewId || row.Id || row.id || req.body.Id;
 
     return res.status(200).json({
       success: true,
       id: savedId,
-      issueNumber: issueNum,
-      sNo: row.SNo || SNo,
+      issueNumber: row.IssueNumber || req.body.IssueNumber,
+      sNo: row.SNo || req.body.SNo,
       createdBy: row.CreatedBy,
       createdAt: row.CreatedAt,
       updatedBy: row.UpdatedBy,
       updatedAt: row.UpdatedAt,
+      ppcSubmittedAt: row.PpcSubmittedAt ?? row.ppcsubmittedat ?? null,
     });
   } catch (error) {
     console.error('Error saving issue:', error);

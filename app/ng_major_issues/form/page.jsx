@@ -79,6 +79,24 @@ function calcPeriod(dateRaised, actualCompletion) {
   return `${diff} days`;
 }
 
+function getCurrentISTDateTime() {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date());
+  const getPart = (type) => parts.find((part) => part.type === type)?.value || '';
+
+  return {
+    DateRaised: `${getPart('year')}-${getPart('month')}-${getPart('day')}`,
+    TimeRaised: `${getPart('hour')}:${getPart('minute')}`,
+  };
+}
+
 function formatDateTime(dtStr) {
   if (!dtStr) return '—';
   try {
@@ -94,6 +112,29 @@ function formatDateTime(dtStr) {
     });
   } catch {
     return String(dtStr);
+  }
+}
+
+function formatISTDateTime(value) {
+  if (!value) return '';
+  try {
+    const rawValue = value instanceof Date ? value.toISOString() : String(value).trim();
+    const dateTimeValue = rawValue.includes('T') ? rawValue : rawValue.replace(' ', 'T');
+    const hasTimeZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(dateTimeValue);
+    const date = new Date(hasTimeZone ? dateTimeValue : `${dateTimeValue}Z`);
+    if (Number.isNaN(date.getTime())) return rawValue;
+    const formatted = new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    }).format(date);
+    return `${formatted} IST`;
+  } catch {
+    return String(value);
   }
 }
 
@@ -188,6 +229,8 @@ function formatChangeLine(line) {
 }
 
 const AUDIT_FIELD_LOCATIONS = {
+  Id: ['Stats', 'Record Metadata & Audit Details'],
+  SNo: ['Stats', 'Record Metadata & Audit Details'],
   'Issue Number': ['Main Form', 'Issue Details'],
   'Date Raised': ['Main Form', 'Issue Details'],
   'Time Raised': ['Main Form', 'Issue Details'],
@@ -207,6 +250,7 @@ const AUDIT_FIELD_LOCATIONS = {
   'Priority Category': ['PPC', 'PPC Review & Target'],
   'Expected Target Date': ['PPC', 'PPC Review & Target'],
   'Submission Status': ['PPC', 'PPC Review & Target'],
+  'PPC Submitted At': ['PPC', 'PPC Review & Target'],
   'Handler Target Date': ['Handler', 'Handler Execution Target & Actuals'],
   'Handler Given Target': ['Handler', 'Handler Execution Target & Actuals'],
   'Actual Completion Date': ['Handler', 'Handler Execution Target & Actuals'],
@@ -274,6 +318,48 @@ function parseFieldChangeComment(comment) {
 
   flushCurrentChange();
   return entries;
+}
+
+function parseCreateLogComment(comment) {
+  const knownFields = new Set(Object.keys(AUDIT_FIELD_LOCATIONS));
+  const fields = [];
+  let message = '';
+  let currentField = null;
+  let currentValue = [];
+
+  const flushCurrentField = () => {
+    if (!currentField) return;
+    fields.push({ field: currentField, value: currentValue.join('\n').trim() });
+    currentField = null;
+    currentValue = [];
+  };
+
+  String(comment || '').split(/\r?\n/).forEach((line) => {
+    if (currentField) {
+      if (line.endsWith('"')) {
+        currentValue.push(line.slice(0, -1));
+        flushCurrentField();
+      } else {
+        currentValue.push(line);
+      }
+      return;
+    }
+
+    const match = line.match(/^([^:]+):\s*"(.*)$/);
+    const field = match?.[1]?.trim();
+    if (match && knownFields.has(field)) {
+      currentField = field;
+      const value = match[2];
+      const isComplete = value.endsWith('"');
+      currentValue = [isComplete ? value.slice(0, -1) : value];
+      if (isComplete) flushCurrentField();
+    } else if (!message && line.trim()) {
+      message = line.trim();
+    }
+  });
+
+  flushCurrentField();
+  return { message, fields };
 }
 
 function FieldLabel({ htmlFor, required = true, children }) {
@@ -386,7 +472,8 @@ function IssueFormContent() {
   const searchParams = useSearchParams();
   const rawIdParam = searchParams.get('id');
   const idParam = rawIdParam ? decryptId(rawIdParam) : null;
-  const isEditMode = Boolean(idParam);
+  const issueNumberParam = searchParams.get('issueNumber')?.trim() || null;
+  const isEditMode = Boolean(idParam || issueNumberParam);
   const PAGE_ID_FOR_THIS_FORM = 2034;
   
   const {
@@ -398,10 +485,13 @@ function IssueFormContent() {
 
   const storedAuth = typeof window !== 'undefined' ? getStoredAuth() : null;
   const currentEmpId = currentUser?.EmployeeId || storedAuth?.employeeId || '';
+  const raisedByEmployeeId = storedAuth?.employeeId || currentUser?.EmployeeId || '';
+  const raisedByName = storedAuth?.fullName || currentUser?.Username || currentUser?.FullName || '';
   const currentRole = String(currentUser?.role || currentUser?.Position || storedAuth?.role || '').trim().toUpperCase();
   const isPPC = currentRole === 'PPC';
 
   const [recordId, setRecordId] = useState(0);
+  const [ppcSubmittedAt, setPpcSubmittedAt] = useState('');
   const [metaStats, setMetaStats] = useState({
     CreatedBy: '',
     CreatedAt: '',
@@ -410,9 +500,15 @@ function IssueFormContent() {
     SNo: 0,
   });
 
-  const [sec1, setSec1] = useState({ ...EMPTY_SECTION_1 });
+  const [sec1, setSec1] = useState(() => ({
+    ...EMPTY_SECTION_1,
+    ...getCurrentISTDateTime(),
+  }));
   const [sec2, setSec2] = useState({ ...EMPTY_SECTION_2 });
   const [sec3, setSec3] = useState({ ...EMPTY_SECTION_3 });
+
+  const raisedPersonId = sec1.RaisedPersonId || (!isEditMode && !recordId ? raisedByEmployeeId : '');
+  const raisedPersonName = sec1.RaisedPersonName || (!isEditMode && !recordId ? raisedByName : '');
 
   const [activeTab, setActiveTab] = useState('ppc');
 
@@ -500,7 +596,7 @@ function IssueFormContent() {
     return displayLogs.filter((l) => l.LogType !== 'COMMENT').length;
   }, [displayLogs]);
 
-  const [loading, setLoading] = useState(Boolean(idParam));
+  const [loading, setLoading] = useState(Boolean(idParam || issueNumberParam));
   const [saveState1, setSaveState1] = useState('idle');
   const [saveState2, setSaveState2] = useState('idle');
   const [saveState3, setSaveState3] = useState('idle');
@@ -638,23 +734,25 @@ function IssueFormContent() {
     : undefined;
 
   useEffect(() => {
-    if (!idParam) return;
+    if (!idParam && !issueNumberParam) return;
     let cancelled = false;
 
-    fetch('/api/issues/list?viewType=ALL&employeeId=ALL')
+    const params = new URLSearchParams();
+    if (idParam) params.set('id', String(idParam));
+    if (issueNumberParam) params.set('issueNumber', issueNumberParam);
+
+    fetch(`/api/issues/get?${params.toString()}`)
       .then((res) => {
         if (!res.ok) throw new Error('Failed to fetch records');
         return res.json();
       })
-      .then((data) => {
+      .then((record) => {
         if (cancelled) return;
-        const record = (Array.isArray(data) ? data : []).find(
-          (r) => String(r.Id) === String(idParam)
-        );
         if (record) {
           const expectedTargetDate = record.ExpectedTargetDate?.split('T')[0] ?? '';
           const actualCompletionDate = record.ActualTaskCompletionDate?.split('T')[0] ?? '';
 
+          setPpcSubmittedAt(record.PpcSubmittedAt ?? record.ppcsubmittedat ?? '');
           setRecordId(record.Id ?? 0);
           setMetaStats({
             CreatedBy: record.CreatedBy || '',
@@ -690,10 +788,14 @@ function IssueFormContent() {
             ActualTaskCompletionDate: actualCompletionDate,
             TaskCompletionStatusByHandler: record.TaskCompletionStatusByHandler ?? '',
             TaskCompletionStatusByPPC: record.TaskCompletionStatusByPPC ?? '',
-            TaskCompletionPeriod: record.TaskCompletionPeriod || calcPeriod(expectedTargetDate, actualCompletionDate),
+            TaskCompletionPeriod: calcPeriod(expectedTargetDate, actualCompletionDate),
           });
         } else {
-          toast.error(`Record #${idParam} not found.`);
+          toast.error(
+            idParam
+              ? `Record #${idParam} not found.`
+              : `Issue #${issueNumberParam} not found.`
+          );
         }
       })
       .catch((err) => {
@@ -709,7 +811,7 @@ function IssueFormContent() {
     return () => {
       cancelled = true;
     };
-  }, [idParam]);
+  }, [idParam, issueNumberParam]);
 
   const currentIssueNumber = sec1.IssueNumber;
 
@@ -812,6 +914,9 @@ function IssueFormContent() {
       }
 
       const resData = await res.json();
+      if (Object.prototype.hasOwnProperty.call(resData, 'ppcSubmittedAt')) {
+        setPpcSubmittedAt(resData.ppcSubmittedAt || '');
+      }
       if (resData.id) {
         setRecordId(resData.id);
       }
@@ -855,19 +960,24 @@ function IssueFormContent() {
       toast.error('Only Raised Person, Created By, Responsible Section Head, PPC, or Admin can edit');
       return;
     }
+    const section1Payload = {
+      ...sec1,
+      RaisedPersonId: raisedPersonId,
+      RaisedPersonName: raisedPersonName,
+    };
     const required = [
-      ['Issue Number', sec1.IssueNumber],
-      ['Date Raised', sec1.DateRaised],
-      ['Raised Time', sec1.TimeRaised],
-      ['Raised Section', sec1.RaisedSection],
-      ['Sub Section', sec1.SubSection],
-      ['Raised Person', sec1.RaisedPersonId],
-      ['Type of Request', sec1.TypeOfRequest],
-      ['Description', sec1.Description],
-      ['Effects On', sec1.EffectsOn],
-      ['Responsible Section', sec1.ResponsibleSection],
-      ['First Level Contact', sec1.FirstLevelInformedId],
-      ['Responsible Section Head', sec1.ResponsibleSectionHeadId],
+      ['Issue Number', section1Payload.IssueNumber],
+      ['Date Raised', section1Payload.DateRaised],
+      ['Raised Time', section1Payload.TimeRaised],
+      ['Raised Section', section1Payload.RaisedSection],
+      ['Sub Section', section1Payload.SubSection],
+      ['Raised Person', section1Payload.RaisedPersonId],
+      ['Type of Request', section1Payload.TypeOfRequest],
+      ['Description', section1Payload.Description],
+      ['Effects On', section1Payload.EffectsOn],
+      ['Responsible Section', section1Payload.ResponsibleSection],
+      ['First Level Contact', section1Payload.FirstLevelInformedId],
+      ['Responsible Section Head', section1Payload.ResponsibleSectionHeadId],
     ];
 
     const missing = required
@@ -881,7 +991,8 @@ function IssueFormContent() {
     }
 
     setValError1('');
-    postIssueData(sec1, setSaveState1);
+    setSec1(section1Payload);
+    postIssueData(section1Payload, setSaveState1);
   }
 
   function handleSavePPC() {
@@ -1275,7 +1386,12 @@ function IssueFormContent() {
         lockReason={lockReasonSection1}
         onSave={handleSaveSection1}
         onReset={() => {
-          setSec1({ ...EMPTY_SECTION_1 });
+          setSec1({
+            ...EMPTY_SECTION_1,
+            ...getCurrentISTDateTime(),
+            RaisedPersonId: raisedByEmployeeId,
+            RaisedPersonName: raisedByName,
+          });
           setValError1('');
         }}
         saveState={saveState1}
@@ -1301,9 +1417,8 @@ function IssueFormContent() {
               id="DateRaised"
               type="date"
               value={sec1.DateRaised}
-              onChange={(e) => setSec1((p) => ({ ...p, DateRaised: e.target.value }))}
-              disabled={section1Disabled}
-              className={inputCls(section1Disabled)}
+              disabled
+              className={inputCls(true)}
             />
           </div>
 
@@ -1313,9 +1428,8 @@ function IssueFormContent() {
               id="TimeRaised"
               type="time"
               value={formatTimeForInput(sec1.TimeRaised)}
-              onChange={(e) => setSec1((p) => ({ ...p, TimeRaised: formatTimeForInput(e.target.value) }))}
-              disabled={section1Disabled}
-              className={inputCls(section1Disabled)}
+              disabled
+              className={inputCls(true)}
             />
           </div>
 
@@ -1342,16 +1456,18 @@ function IssueFormContent() {
           </div>
 
           <div>
-            <FieldLabel>Raised Person</FieldLabel>
-            <Combobox
-              options={userOptions}
-              value={sec1.RaisedPersonId}
-              onChange={(val) => {
-                const u = allUsers.find((x) => x.EmployeeId === val);
-                setSec1((p) => ({ ...p, RaisedPersonId: val, RaisedPersonName: u?.Username || '' }));
-              }}
-              placeholder="Select Raised Person"
-              disabled={section1Disabled}
+            <FieldLabel htmlFor="RaisedPerson">Raised Person</FieldLabel>
+            <input
+              id="RaisedPerson"
+              type="text"
+              value={
+                raisedPersonName && raisedPersonId
+                  ? `${raisedPersonName} (${raisedPersonId})`
+                  : raisedPersonName || raisedPersonId
+              }
+              disabled
+              placeholder="Signed-in user"
+              className={inputCls(true)}
             />
           </div>
 
@@ -1596,7 +1712,10 @@ function IssueFormContent() {
               </div>
 
               <div>
-                <FieldLabel htmlFor="SubmissionStatus">Submission Status</FieldLabel>
+                <FieldLabel htmlFor="SubmissionStatus">
+                  Submission Status
+                  {ppcSubmittedAt ? ` (${formatISTDateTime(ppcSubmittedAt)})` : ''}
+                </FieldLabel>
                 <Combobox
                   options={dropdowns.SubmissionStatus || []}
                   value={sec2.SubmissionStatus}
@@ -1661,10 +1780,9 @@ function IssueFormContent() {
                     id="TaskCompletionPeriod"
                     type="text"
                     value={sec3.TaskCompletionPeriod}
-                    onChange={(e) => setSec3((p) => ({ ...p, TaskCompletionPeriod: e.target.value }))}
-                    disabled={!canEditHandler}
-                    placeholder="Calculated from Expected Target Date & Actual Date; editable"
-                    className={inputCls(!canEditHandler)}
+                    disabled
+                    placeholder="Calculated from Expected Target Date & Actual Date"
+                    className={inputCls(true)}
                   />
                 </div>
               </div>
@@ -2034,6 +2152,23 @@ function IssueFormContent() {
                           .filter(Boolean)
                           .map((text) => ({ text }))
                     : [];
+                  const createSnapshot = log.LogType === 'CREATE'
+                    ? parseCreateLogComment(log.Comment)
+                    : null;
+                  const createGroups = createSnapshot?.fields.reduce((groups, field) => {
+                    const [tabName, sectionName] = getAuditFieldLocation(field.field);
+                    let group = groups.find(
+                      (item) => item.tabName === tabName && item.sectionName === sectionName
+                    );
+                    if (!group) {
+                      group = { tabName, sectionName, fields: [] };
+                      groups.push(group);
+                    }
+                    group.fields.push(field);
+                    return groups;
+                  }, []) || [];
+                  const createIssueNumber =
+                    createSnapshot?.message.match(/#([^\s]+)/)?.[1] || log.IssueNumber;
 
                   return (
                     <div key={log.Id} className="relative group">
@@ -2087,7 +2222,65 @@ function IssueFormContent() {
                           </div>
                         </div>
 
-                        {isAttachment ? (
+                        {log.LogType === 'CREATE' ? (
+                          <div className="space-y-3 pt-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/20 bg-sky-500/5 px-3 py-2.5">
+                              <div>
+                                <p className="text-sm font-semibold text-foreground">Issue created</p>
+                                <p className="text-[11px] text-muted-foreground">
+                                  {createGroups.length > 0
+                                    ? 'Initial record details'
+                                    : createSnapshot.message || 'The issue record was created.'}
+                                </p>
+                              </div>
+                              {createIssueNumber ? (
+                                <span className="rounded-md border border-sky-500/20 bg-background/70 px-2.5 py-1 font-mono text-xs font-semibold text-sky-700 dark:text-sky-300">
+                                  #{createIssueNumber}
+                                </span>
+                              ) : null}
+                            </div>
+
+                            {createGroups.map((group) => (
+                              <section
+                                key={`${group.tabName}-${group.sectionName}`}
+                                className="overflow-hidden rounded-lg border border-border/60"
+                              >
+                                <div className="border-b border-border/50 bg-muted/30 px-3 py-2">
+                                  <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                    {group.tabName} · {group.sectionName}
+                                  </span>
+                                </div>
+                                <dl className="grid gap-2 p-2 sm:grid-cols-2 lg:grid-cols-3">
+                                  {group.fields.map((field) => (
+                                    <div
+                                      key={field.field}
+                                      className={cn(
+                                        'min-w-0 rounded-md bg-muted/20 px-2.5 py-2',
+                                        field.field === 'Description' && 'sm:col-span-2 lg:col-span-3'
+                                      )}
+                                    >
+                                      <dt className="text-[10px] font-medium text-muted-foreground">
+                                        {field.field}
+                                      </dt>
+                                      <dd
+                                        className={cn(
+                                          'mt-0.5 break-words text-xs font-medium text-foreground',
+                                          field.field === 'Description'
+                                            ? 'max-h-40 overflow-y-auto whitespace-pre-wrap'
+                                            : 'whitespace-pre-wrap'
+                                        )}
+                                      >
+                                        {field.value && field.value.toLowerCase() !== 'none'
+                                          ? field.value
+                                          : '—'}
+                                      </dd>
+                                    </div>
+                                  ))}
+                                </dl>
+                              </section>
+                            ))}
+                          </div>
+                        ) : isAttachment ? (
                           <div className="pt-1">
                             <div
                               className={cn(
