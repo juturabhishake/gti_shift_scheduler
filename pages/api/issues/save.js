@@ -17,14 +17,13 @@ function runMiddleware(req, res, fn) {
   });
 }
 
-function escapeXml(value) {
-  if (value === null || value === undefined) return '';
-  return String(value)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
+function sqlParam(val, isNumeric = false) {
+  if (val === null || val === undefined || val === '') return 'NULL';
+  if (isNumeric) {
+    const num = Number(val);
+    return isNaN(num) ? 'NULL' : String(num);
+  }
+  return `N'${String(val).replace(/'/g, "''")}'`;
 }
 
 export default async function handler(req, res) {
@@ -64,44 +63,50 @@ export default async function handler(req, res) {
       UserTag = '',
     } = req.body;
 
-    const xmlData =
-      `<Root><Issue>` +
-      `<Id>${escapeXml(Id)}</Id>` +
-      `<SNo>${escapeXml(SNo)}</SNo>` +
-      `<IssueNumber>${escapeXml(IssueNumber)}</IssueNumber>` +
-      `<DateRaised>${escapeXml(DateRaised)}</DateRaised>` +
-      `<TimeRaised>${escapeXml(TimeRaised)}</TimeRaised>` +
-      `<RaisedSection>${escapeXml(RaisedSection)}</RaisedSection>` +
-      `<SubSection>${escapeXml(SubSection)}</SubSection>` +
-      `<RaisedPersonId>${escapeXml(RaisedPersonId)}</RaisedPersonId>` +
-      `<RaisedPersonName>${escapeXml(RaisedPersonName)}</RaisedPersonName>` +
-      `<TypeOfRequest>${escapeXml(TypeOfRequest)}</TypeOfRequest>` +
-      `<Description>${escapeXml(Description)}</Description>` +
-      `<EffectsOn>${escapeXml(EffectsOn)}</EffectsOn>` +
-      `<ResponsibleSection>${escapeXml(ResponsibleSection)}</ResponsibleSection>` +
-      `<FirstLevelInformedId>${escapeXml(FirstLevelInformedId)}</FirstLevelInformedId>` +
-      `<FirstLevelInformedName>${escapeXml(FirstLevelInformedName)}</FirstLevelInformedName>` +
-      `<ResponsibleSectionHeadId>${escapeXml(ResponsibleSectionHeadId)}</ResponsibleSectionHeadId>` +
-      `<ResponsibleSectionHeadName>${escapeXml(ResponsibleSectionHeadName)}</ResponsibleSectionHeadName>` +
-      `<PriorityCategory>${escapeXml(PriorityCategory)}</PriorityCategory>` +
-      `<ExpectedTargetDate>${escapeXml(ExpectedTargetDate)}</ExpectedTargetDate>` +
-      `<SubmissionStatus>${escapeXml(SubmissionStatus)}</SubmissionStatus>` +
-      `<HandlerGivenTarget>${escapeXml(HandlerGivenTarget)}</HandlerGivenTarget>` +
-      `<ActualTaskCompletionDate>${escapeXml(ActualTaskCompletionDate)}</ActualTaskCompletionDate>` +
-      `<TaskCompletionStatusByHandler>${escapeXml(TaskCompletionStatusByHandler)}</TaskCompletionStatusByHandler>` +
-      `<TaskCompletionStatusByPPC>${escapeXml(TaskCompletionStatusByPPC)}</TaskCompletionStatusByPPC>` +
-      `<TaskCompletionPeriod>${escapeXml(TaskCompletionPeriod)}</TaskCompletionPeriod>` +
-      `<UserTag>${escapeXml(UserTag)}</UserTag>` +
-      `</Issue></Root>`;
+    const cleanId = Id ? parseInt(Id, 10) : 'NULL';
+    const query = `EXEC sp_SaveMajorIssue ` +
+      `@Id = ${cleanId}, ` +
+      `@IssueNumber = ${sqlParam(IssueNumber)}, ` +
+      `@DateRaised = ${sqlParam(DateRaised)}, ` +
+      `@TimeRaised = ${sqlParam(TimeRaised)}, ` +
+      `@RaisedSection = ${sqlParam(RaisedSection)}, ` +
+      `@SubSection = ${sqlParam(SubSection)}, ` +
+      `@RaisedPersonId = ${sqlParam(RaisedPersonId)}, ` +
+      `@RaisedPersonName = ${sqlParam(RaisedPersonName)}, ` +
+      `@TypeOfRequest = ${sqlParam(TypeOfRequest)}, ` +
+      `@Description = ${sqlParam(Description)}, ` +
+      `@EffectsOn = ${sqlParam(EffectsOn)}, ` +
+      `@ResponsibleSection = ${sqlParam(ResponsibleSection)}, ` +
+      `@FirstLevelInformedId = ${sqlParam(FirstLevelInformedId)}, ` +
+      `@FirstLevelInformedName = ${sqlParam(FirstLevelInformedName)}, ` +
+      `@ResponsibleSectionHeadId = ${sqlParam(ResponsibleSectionHeadId)}, ` +
+      `@ResponsibleSectionHeadName = ${sqlParam(ResponsibleSectionHeadName)}, ` +
+      `@PriorityCategory = ${sqlParam(PriorityCategory)}, ` +
+      `@ExpectedTargetDate = ${sqlParam(ExpectedTargetDate)}, ` +
+      `@SubmissionStatus = ${sqlParam(SubmissionStatus)}, ` +
+      `@HandlerGivenTarget = ${sqlParam(HandlerGivenTarget)}, ` +
+      `@ActualTaskCompletionDate = ${sqlParam(ActualTaskCompletionDate)}, ` +
+      `@TaskCompletionStatusByHandler = ${sqlParam(TaskCompletionStatusByHandler)}, ` +
+      `@TaskCompletionStatusByPPC = ${sqlParam(TaskCompletionStatusByPPC)}, ` +
+      `@TaskCompletionPeriod = ${sqlParam(TaskCompletionPeriod)}, ` +
+      `@UserTag = ${sqlParam(UserTag)}`;
 
-    const result = await prisma.$queryRawUnsafe(
-      `EXEC sp_SaveMajorIssue @XmlData = N'${xmlData.replace(/'/g, "''")}'`
-    );
+    const result = await prisma.$queryRawUnsafe(query);
 
-    const savedId = result && result[0] ? result[0].NewId || result[0].Id || result[0].id || Id : Id;
-    const issueNum = result && result[0] ? result[0].IssueNumber || IssueNumber : IssueNumber;
+    const row = result && result[0] ? result[0] : {};
+    const savedId = row.NewId || row.Id || row.id || Id;
+    const issueNum = row.IssueNumber || IssueNumber;
 
-    return res.status(200).json({ success: true, id: savedId, issueNumber: issueNum });
+    return res.status(200).json({
+      success: true,
+      id: savedId,
+      issueNumber: issueNum,
+      sNo: row.SNo || SNo,
+      createdBy: row.CreatedBy,
+      createdAt: row.CreatedAt,
+      updatedBy: row.UpdatedBy,
+      updatedAt: row.UpdatedAt,
+    });
   } catch (error) {
     console.error('Error saving issue:', error);
     return res.status(500).json({ error: 'Failed to save issue', details: error.message });

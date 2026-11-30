@@ -45,7 +45,6 @@ export default function MultiSelectFilter({
           )}
         >
           <Filter className="size-3" />
-          {/* <span className="truncate max-w-[120px]">{title}</span> */}
           {selected.length > 0 && (
             <span className="flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
               {selected.length}

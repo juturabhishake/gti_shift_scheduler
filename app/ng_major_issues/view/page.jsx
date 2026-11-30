@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, ArrowUpDown, ArrowUp, ArrowDown, RotateCcw, ExternalLink, ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight } from 'lucide-react';
+import { Search, ArrowUpDown, ArrowUp, ArrowDown, RotateCcw, ExternalLink, ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, Eye, Trash2, Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useIssues } from '@/app/ng_major_issues/context/IssuesContext';
 import StatusPill from '@/components/ng_issues/StatusPill';
 import MultiSelectFilter from '@/components/ng_issues/MultiSelectFilter';
@@ -69,8 +70,42 @@ export default function ViewPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageInput, setPageInput] = useState('1');
   const [pageSize, setPageSize] = useState(15);
+  const [tableHeight, setTableHeight] = useState(560);
+  const isResizingRef = React.useRef(false);
+  const startYRef = React.useRef(0);
+  const startHeightRef = React.useRef(560);
 
-  useEffect(() => {
+  const handleResizeStart = (e) => {
+    e.preventDefault();
+    isResizingRef.current = true;
+    startYRef.current = e.clientY || (e.touches && e.touches[0]?.clientY) || 0;
+    startHeightRef.current = tableHeight;
+
+    const handlePointerMove = (moveEvent) => {
+      if (!isResizingRef.current) return;
+      const currentY = moveEvent.clientY || (moveEvent.touches && moveEvent.touches[0]?.clientY) || 0;
+      const diff = currentY - startYRef.current;
+      const newHeight = Math.max(320, Math.min(1400, startHeightRef.current + diff));
+      setTableHeight(newHeight);
+    };
+
+    const handlePointerUp = () => {
+      isResizingRef.current = false;
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('touchmove', handlePointerMove);
+      window.removeEventListener('touchend', handlePointerUp);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('touchmove', handlePointerMove);
+    window.addEventListener('touchend', handlePointerUp);
+  };
+
+  const [deletingId, setDeletingId] = useState(null);
+
+  const fetchRecords = React.useCallback(() => {
     let cancelled = false;
 
     let url = '/api/issues/list?viewType=ALL&employeeId=ALL';
@@ -99,7 +134,42 @@ export default function ViewPage() {
     return () => {
       cancelled = true;
     };
-  }, [dateRange?.from, dateRange?.to]);
+  }, [dateRange]);
+
+  useEffect(() => {
+    return fetchRecords();
+  }, [fetchRecords]);
+
+  async function handleDeleteIssue(row) {
+    if (!isAdmin) {
+      toast.error('Only administrators can delete issues');
+      return;
+    }
+    if (!window.confirm(`Are you sure you want to permanently delete Issue #${row.IssueNumber}? All related attachments, logs, and handler records will also be deleted.`)) {
+      return;
+    }
+
+    setDeletingId(row.Id);
+    try {
+      const res = await fetch('/api/issues/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: row.Id, issueNumber: row.IssueNumber }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.error ?? 'Failed to delete issue');
+      }
+
+      toast.success(`Issue #${row.IssueNumber} deleted successfully`);
+      fetchRecords();
+    } catch (err) {
+      toast.error(err.message ?? 'Failed to delete issue');
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   function handleSort(key) {
     setSortConfig((prev) => {
@@ -241,7 +311,7 @@ export default function ViewPage() {
           {activeFiltersCount > 0 && (
             <button
               onClick={resetAllFilters}
-              className="flex h-10 items-center gap-1.5 rounded-xl border border-border/80 bg-card/60 px-3.5 text-xs font-semibold text-foreground hover:bg-accent transition-all shadow-sm"
+              className="flex h-10 items-center gap-1.5 rounded-xl border border-border/80 bg-card/60 px-3.5 text-xs font-semibold text-foreground hover:bg-accent transition-all shadow-sm cursor-pointer"
             >
               <RotateCcw className="size-3.5" />
               <span>Reset All ({activeFiltersCount})</span>
@@ -257,15 +327,16 @@ export default function ViewPage() {
       )}
 
       <div className="rounded-2xl border border-border/80 bg-card/70 shadow-md backdrop-blur-xl overflow-hidden flex flex-col">
-        <div className="overflow-x-auto overflow-y-auto max-h-[58vh] min-h-[380px] relative">
+        <div
+          className="overflow-x-auto overflow-y-auto relative transition-[height] duration-75"
+          style={{ height: `${tableHeight}px` }}
+        >
           <table className="w-full border-collapse text-left text-xs text-foreground">
             <thead className="sticky top-0 z-30 bg-muted/95 backdrop-blur-md border-b border-border shadow-sm">
               <tr>
-                {isAdmin && (
-                  <th className="border-r border-border/60 px-3 py-3 font-semibold text-muted-foreground text-center w-16 sticky left-0 z-40 bg-muted/95">
-                    Actions
-                  </th>
-                )}
+                <th className="border-r border-border/60 px-3 py-3 font-semibold text-muted-foreground text-center w-28 sticky left-0 z-40 bg-muted/95">
+                  Actions
+                </th>
                 {COLUMNS.map((col) => {
                   const isSorted = sortConfig.key === col.key;
                   const filterOptions = uniqueColumnValues[col.key] || [];
@@ -305,24 +376,24 @@ export default function ViewPage() {
 
             <tbody className="divide-y divide-border/60">
               {loading ? (
-                Array.from({ length: 8 }).map((_, rIdx) => (
-                  <tr key={rIdx} className="animate-pulse">
-                    {isAdmin && (
-                      <td className="border-r border-border/60 px-3 py-3 sticky left-0 bg-card">
-                        <div className="h-4 w-10 bg-muted rounded" />
-                      </td>
-                    )}
-                    {COLUMNS.map((c) => (
-                      <td key={c.key} className="border-r border-border/60 px-3 py-3">
-                        <div className="h-4 bg-muted rounded w-24" />
-                      </td>
-                    ))}
-                  </tr>
-                ))
+                <tr>
+                  <td
+                    colSpan={COLUMNS.length + 1}
+                    className="py-24 text-center"
+                  >
+                    <div className="flex flex-col items-center justify-center gap-3">
+                      <div className="size-10 rounded-full border-4 border-primary/20 border-t-primary animate-spin" />
+                      <div className="space-y-0.5">
+                        <p className="text-sm font-semibold text-foreground">Loading data, please wait...</p>
+                        <p className="text-xs text-muted-foreground">Fetching records from server</p>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
               ) : paginatedRecords.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={COLUMNS.length + (isAdmin ? 1 : 0)}
+                    colSpan={COLUMNS.length + 1}
                     className="py-16 text-center text-sm font-medium text-muted-foreground"
                   >
                     No matching records found.
@@ -334,17 +405,35 @@ export default function ViewPage() {
                     key={row.Id ?? idx}
                     className="transition-colors hover:bg-muted/40 cursor-default group"
                   >
-                    {isAdmin && (
-                      <td className="border-r border-border/60 px-2.5 py-2.5 text-center whitespace-nowrap sticky left-0 bg-card/90 backdrop-blur z-20 group-hover:bg-muted/60">
+                    <td className="border-r border-border/60 px-2.5 py-2.5 text-center whitespace-nowrap sticky left-0 bg-card/90 backdrop-blur z-20 group-hover:bg-muted/60">
+                      <div className="flex items-center justify-center gap-1.5">
                         <button
+                          type="button"
                           onClick={() => router.push(`/ng_major_issues/form?id=${encryptId(row.Id)}`)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-border/80 bg-background/80 px-2.5 py-1 text-[11px] font-semibold text-foreground shadow-sm hover:border-primary hover:bg-primary hover:text-primary-foreground transition-all"
+                          className="inline-flex items-center gap-1 rounded-lg border border-border/80 bg-background/80 px-2 py-1 text-[11px] font-semibold text-foreground shadow-sm hover:border-primary hover:bg-primary hover:text-primary-foreground transition-all cursor-pointer"
+                          title="View Details"
                         >
-                          <ExternalLink className="size-3" />
-                          <span>Edit</span>
+                          <Eye className="size-3" />
+                          <span>View</span>
                         </button>
-                      </td>
-                    )}
+
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteIssue(row)}
+                            disabled={deletingId === row.Id}
+                            className="inline-flex items-center justify-center size-7 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive hover:text-destructive-foreground transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            title="Delete Issue (Admin Only)"
+                          >
+                            {deletingId === row.Id ? (
+                              <Loader2 className="size-3 animate-spin" />
+                            ) : (
+                              <Trash2 className="size-3" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    </td>
 
                     {COLUMNS.map((col) => (
                       <td
@@ -369,7 +458,19 @@ export default function ViewPage() {
           </table>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 bg-card/90 px-4 py-3">
+        <div
+          onPointerDown={handleResizeStart}
+          onTouchStart={handleResizeStart}
+          className="group relative flex h-3.5 w-full cursor-row-resize items-center justify-center bg-muted/40 hover:bg-primary/20 active:bg-primary/30 transition-colors border-y border-border/50 select-none touch-none"
+          title="Drag up or down to adjust table height"
+        >
+          <div className="flex items-center gap-1">
+            <div className="h-1 w-10 rounded-full bg-muted-foreground/30 group-hover:bg-primary/70 group-active:bg-primary transition-colors" />
+            <div className="size-1 rounded-full bg-muted-foreground/30 group-hover:bg-primary/70 group-active:bg-primary transition-colors" />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-card/90 px-4 py-3">
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground">Rows:</span>
             <select
@@ -396,7 +497,7 @@ export default function ViewPage() {
               onClick={() => goToPage(1)}
               disabled={currentPage === 1}
               title="First Page"
-              className="flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+              className="flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
             >
               <ChevronsLeft className="size-4" />
             </button>
@@ -404,7 +505,7 @@ export default function ViewPage() {
               onClick={() => goToPage(currentPage - 1)}
               disabled={currentPage === 1}
               title="Previous Page"
-              className="flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+              className="flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
             >
               <ChevronLeft className="size-4" />
             </button>
@@ -437,7 +538,7 @@ export default function ViewPage() {
               onClick={() => goToPage(currentPage + 1)}
               disabled={currentPage === totalPages}
               title="Next Page"
-              className="flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+              className="flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
             >
               <ChevronRight className="size-4" />
             </button>
@@ -445,7 +546,7 @@ export default function ViewPage() {
               onClick={() => goToPage(totalPages)}
               disabled={currentPage === totalPages}
               title="Last Page"
-              className="flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+              className="flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
             >
               <ChevronsRight className="size-4" />
             </button>

@@ -2,13 +2,38 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, ArrowUpDown, ArrowUp, ArrowDown, RotateCcw, ExternalLink, User, ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight } from 'lucide-react';
+import {
+  Search,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  RotateCcw,
+  ExternalLink,
+  User,
+  ChevronsLeft,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsRight,
+  ClipboardList,
+  UserCheck,
+  ShieldCheck,
+  Send,
+  Loader2,
+  Eye,
+  Trash2
+} from 'lucide-react';
+import { toast } from 'sonner';
 import { useIssues } from '@/app/ng_major_issues/context/IssuesContext';
 import StatusPill from '@/components/ng_issues/StatusPill';
 import MultiSelectFilter from '@/components/ng_issues/MultiSelectFilter';
+import DateRangePicker from '@/components/ng_issues/DateRangePicker';
 import { cn } from '@/lib/utils';
 import { useAccessCheck } from "@/lib/useAccessCheck";
+import { useAdminAccessCheck } from "@/lib/checkAdmin";
 import { encryptId } from "@/lib/crypto";
+import { getStoredAuth } from "@/lib/auth";
+import { format } from 'date-fns';
+
 const COLUMNS = [
   { key: 'IssueNumber', label: 'Issue Number', group: 'Issue Details' },
   { key: 'DateRaised', label: 'Date Raised', group: 'Issue Details' },
@@ -55,20 +80,62 @@ export default function HistoryPage() {
     isLoading: isAccessLoading,
     hasAccess,
   } = useAccessCheck(PAGE_ID_FOR_THIS_FORM);
+  const { hasAccess: isAdmin } = useAdminAccessCheck(PAGE_ID_FOR_THIS_FORM);
+
+  const storedAuth = typeof window !== 'undefined' ? getStoredAuth() : null;
+  const currentRole = String(currentUser?.role || currentUser?.Position || storedAuth?.role || '').trim().toUpperCase();
+  const isPPC = currentRole === 'PPC';
+  const currentEmpId = currentUser?.EmployeeId || storedAuth?.employeeId || '';
+
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
+  const [activeTab, setActiveTab] = useState(isPPC ? 'ppc' : 'all');
+
   const [globalSearch, setGlobalSearch] = useState('');
+  const [dateRange, setDateRange] = useState({ from: undefined, to: undefined });
   const [sortConfig, setSortConfig] = useState({ key: null, direction: 'default' });
   const [columnFilters, setColumnFilters] = useState({});
 
   const [currentPage, setCurrentPage] = useState(1);
   const [pageInput, setPageInput] = useState('1');
   const [pageSize, setPageSize] = useState(15);
+  const [tableHeight, setTableHeight] = useState(560);
+  const isResizingRef = React.useRef(false);
+  const startYRef = React.useRef(0);
+  const startHeightRef = React.useRef(560);
+
+  const handleResizeStart = (e) => {
+    e.preventDefault();
+    isResizingRef.current = true;
+    startYRef.current = e.clientY || (e.touches && e.touches[0]?.clientY) || 0;
+    startHeightRef.current = tableHeight;
+
+    const handlePointerMove = (moveEvent) => {
+      if (!isResizingRef.current) return;
+      const currentY = moveEvent.clientY || (moveEvent.touches && moveEvent.touches[0]?.clientY) || 0;
+      const diff = currentY - startYRef.current;
+      const newHeight = Math.max(320, Math.min(1400, startHeightRef.current + diff));
+      setTableHeight(newHeight);
+    };
+
+    const handlePointerUp = () => {
+      isResizingRef.current = false;
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('touchmove', handlePointerMove);
+      window.removeEventListener('touchend', handlePointerUp);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('touchmove', handlePointerMove);
+    window.addEventListener('touchend', handlePointerUp);
+  };
 
   useEffect(() => {
-    if (!currentUser?.EmployeeId) {
+    if (!currentEmpId) {
       return;
     }
 
@@ -78,9 +145,16 @@ export default function HistoryPage() {
       setLoading(true);
       setError(null);
       try {
-        const r = await fetch(
-          `/api/issues/list?viewType=HISTORY&employeeId=${encodeURIComponent(currentUser.EmployeeId)}`
-        );
+        const viewType = isPPC || isAdmin ? 'ALL' : 'HISTORY';
+        let url = `/api/issues/list?viewType=${viewType}&employeeId=${encodeURIComponent(currentEmpId)}`;
+        if (dateRange?.from) {
+          url += `&fromDate=${format(dateRange.from, 'yyyy-MM-dd')}`;
+        }
+        if (dateRange?.to) {
+          url += `&toDate=${format(dateRange.to, 'yyyy-MM-dd')}`;
+        }
+
+        const r = await fetch(url);
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const data = await r.json();
         if (!cancelled) setRecords(Array.isArray(data) ? data : []);
@@ -96,7 +170,7 @@ export default function HistoryPage() {
     return () => {
       cancelled = true;
     };
-  }, [currentUser?.EmployeeId]);
+  }, [currentEmpId, isPPC, isAdmin, dateRange]);
 
   function handleSort(key) {
     setSortConfig((prev) => {
@@ -118,83 +192,159 @@ export default function HistoryPage() {
 
   function resetAllFilters() {
     setGlobalSearch('');
+    setDateRange({ from: undefined, to: undefined });
     setColumnFilters({});
     setSortConfig({ key: null, direction: 'default' });
     setCurrentPage(1);
     setPageInput('1');
   }
 
-  const uniqueColumnValues = useMemo(() => {
-    const map = {};
-    COLUMNS.forEach((c) => {
-      const vals = new Set();
-      records.forEach((r) => {
-        const val = r[c.key];
-        if (val !== null && val !== undefined && val !== '') {
-          vals.add(c.key.toLowerCase().includes('date') ? formatDate(val) : String(val));
-        }
-      });
-      map[c.key] = Array.from(vals).sort();
-    });
-    return map;
-  }, [records]);
+  const [deletingId, setDeletingId] = useState(null);
 
-  const filteredAndSortedRecords = useMemo(() => {
-    let result = currentUser?.EmployeeId ? [...records] : [];
-
-    if (globalSearch.trim()) {
-      const q = globalSearch.trim().toLowerCase();
-      result = result.filter((row) =>
-        COLUMNS.some((col) => {
-          const v = row[col.key];
-          return v != null && String(v).toLowerCase().includes(q);
-        })
-      );
+  async function handleDeleteIssue(row) {
+    if (!isAdmin) {
+      toast.error('Only administrators can delete issues');
+      return;
+    }
+    if (!window.confirm(`Are you sure you want to permanently delete Issue #${row.IssueNumber}? All related attachments, logs, and handler records will also be deleted.`)) {
+      return;
     }
 
-    Object.entries(columnFilters).forEach(([colKey, selectedValues]) => {
-      if (selectedValues && selectedValues.length > 0) {
-        result = result.filter((row) => {
-          const val = row[colKey];
-          const formatted = colKey.toLowerCase().includes('date') ? formatDate(val) : String(val ?? '');
-          return selectedValues.includes(formatted);
-        });
+    setDeletingId(row.Id);
+    try {
+      const res = await fetch('/api/issues/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: row.Id, issueNumber: row.IssueNumber }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.error ?? 'Failed to delete issue');
       }
-    });
 
-    if (sortConfig.key && sortConfig.direction !== 'default') {
-      const { key, direction } = sortConfig;
-      result.sort((a, b) => {
-        const aVal = a[key] ?? '';
-        const bVal = b[key] ?? '';
-        if (aVal < bVal) return direction === 'asc' ? -1 : 1;
-        if (aVal > bVal) return direction === 'asc' ? 1 : -1;
-        return 0;
-      });
+      toast.success(`Issue #${row.IssueNumber} deleted successfully`);
+      setRecords((prev) => prev.filter((r) => r.Id !== row.Id));
+    } catch (err) {
+      toast.error(err.message ?? 'Failed to delete issue');
+    } finally {
+      setDeletingId(null);
     }
-
-    return result;
-  }, [currentUser?.EmployeeId, records, globalSearch, columnFilters, sortConfig]);
-
-  const totalRecords = filteredAndSortedRecords.length;
-  const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
-
-  function goToPage(p) {
-    const valid = Math.max(1, Math.min(totalPages, p));
-    setCurrentPage(valid);
-    setPageInput(String(valid));
   }
 
-  const paginatedRecords = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredAndSortedRecords.slice(start, start + pageSize);
-  }, [filteredAndSortedRecords, currentPage, pageSize]);
+  const empNormalized = currentEmpId.trim().toUpperCase();
 
-  if (!currentUser) {
+  const allInvolvedRecords = useMemo(() => {
+    if (!empNormalized) return [];
+    return records.filter((r) => {
+      const isRaised = String(r.RaisedPersonId || '').trim().toUpperCase() === empNormalized;
+      const isCreated = String(r.CreatedBy || '').toUpperCase().includes(empNormalized);
+      const isResp = String(r.ResponsibleSectionHeadId || '').toUpperCase().includes(empNormalized);
+      const isFirst = String(r.FirstLevelInformedId || '').trim().toUpperCase() === empNormalized;
+      return isRaised || isCreated || isResp || isFirst;
+    });
+  }, [records, empNormalized]);
+
+  const createdRecords = useMemo(() => {
+    if (!empNormalized) return [];
+    return records.filter((r) => String(r.CreatedBy || '').toUpperCase().includes(empNormalized));
+  }, [records, empNormalized]);
+
+  const raisedRecords = useMemo(() => {
+    if (!empNormalized) return [];
+    return records.filter((r) => String(r.RaisedPersonId || '').trim().toUpperCase() === empNormalized);
+  }, [records, empNormalized]);
+
+  const responsibleRecords = useMemo(() => {
+    if (!empNormalized) return [];
+    return records.filter((r) => String(r.ResponsibleSectionHeadId || '').toUpperCase().includes(empNormalized));
+  }, [records, empNormalized]);
+
+  const ppcActiveRecords = useMemo(() => {
+    return records.filter((r) => String(r.TaskCompletionStatusByPPC || '').trim() !== 'Closed');
+  }, [records]);
+
+  const tabFilteredRecords = useMemo(() => {
+    if (activeTab === 'created') return createdRecords;
+    if (activeTab === 'raised') return raisedRecords;
+    if (activeTab === 'responsible') return responsibleRecords;
+    if (activeTab === 'ppc') return ppcActiveRecords;
+    return allInvolvedRecords;
+  }, [activeTab, createdRecords, raisedRecords, responsibleRecords, ppcActiveRecords, allInvolvedRecords]);
+
+  const filteredRecords = useMemo(() => {
+    return tabFilteredRecords.filter((row) => {
+      if (globalSearch.trim()) {
+        const query = globalSearch.toLowerCase();
+        const matchesGlobal = Object.values(row).some((val) =>
+          val ? String(val).toLowerCase().includes(query) : false
+        );
+        if (!matchesGlobal) return false;
+      }
+
+      for (const [colKey, selectedValues] of Object.entries(columnFilters)) {
+        if (!selectedValues || selectedValues.length === 0) continue;
+        const val = row[colKey] ? String(row[colKey]) : '(Blank)';
+        if (!selectedValues.includes(val)) return false;
+      }
+
+      return true;
+    });
+  }, [tabFilteredRecords, globalSearch, columnFilters]);
+
+  const sortedRecords = useMemo(() => {
+    if (!sortConfig.key || sortConfig.direction === 'default') {
+      return filteredRecords;
+    }
+    const { key, direction } = sortConfig;
+    return [...filteredRecords].sort((a, b) => {
+      let valA = a[key] ?? '';
+      let valB = b[key] ?? '';
+      if (key.toLowerCase().includes('date')) {
+        const dA = new Date(valA).getTime() || 0;
+        const dB = new Date(valB).getTime() || 0;
+        return direction === 'asc' ? dA - dB : dB - dA;
+      }
+      return direction === 'asc'
+        ? String(valA).localeCompare(String(valB))
+        : String(valB).localeCompare(String(valA));
+    });
+  }, [filteredRecords, sortConfig]);
+
+  const totalRecords = sortedRecords.length;
+  const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
+  const startIndex = (currentPage - 1) * pageSize;
+  const paginatedRecords = sortedRecords.slice(startIndex, startIndex + pageSize);
+
+  function handlePageJump(e) {
+    if (e.key === 'Enter') {
+      const p = parseInt(pageInput, 10);
+      if (!isNaN(p) && p >= 1 && p <= totalPages) {
+        setCurrentPage(p);
+      } else {
+        setPageInput(String(currentPage));
+      }
+    }
+  }
+
+  const uniqueColumnValues = useMemo(() => {
+    const map = {};
+    for (const col of COLUMNS) {
+      const set = new Set();
+      tabFilteredRecords.forEach((r) => {
+        const v = r[col.key];
+        set.add(v ? String(v) : '(Blank)');
+      });
+      map[col.key] = Array.from(set).sort();
+    }
+    return map;
+  }, [tabFilteredRecords]);
+
+  if (!currentUser?.EmployeeId && !storedAuth?.employeeId) {
     return (
-      <div hidden className="flex min-h-[60vh] flex-col items-center justify-center p-8">
-        <div className="rounded-2xl border border-border/80 bg-card/70 p-8 text-center shadow-lg backdrop-blur-xl max-w-md">
-          <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+      <div className="flex flex-1 items-center justify-center min-h-[420px] rounded-2xl border border-border/80 bg-card/60 backdrop-blur-xl p-8">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <div className="size-12 rounded-2xl bg-amber-500/10 text-amber-500 flex items-center justify-center">
             <User className="size-6" />
           </div>
           <h2 className="text-lg font-bold text-foreground">Logged-in User Required</h2>
@@ -208,18 +358,19 @@ export default function HistoryPage() {
 
   const activeFiltersCount =
     (globalSearch ? 1 : 0) +
+    (dateRange?.from || dateRange?.to ? 1 : 0) +
     Object.values(columnFilters).reduce((acc, curr) => acc + (curr?.length > 0 ? 1 : 0), 0);
 
   return (
-    <div className="flex min-h-screen flex-col p-2 md:p-2 space-y-2 w-full">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div className="flex min-h-screen flex-col p-2 space-y-3 w-full">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            My Records
+            My Records & Queue
           </h1>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Active issues raised by or assigned to{' '}
-            <span className="font-semibold text-foreground">{currentUser.Username || currentUser.EmployeeId}</span> ({currentUser.EmployeeId})
+            Active tracking records for{' '}
+            <span className="font-semibold text-foreground">{currentUser?.Username || storedAuth?.fullName || currentEmpId}</span> ({currentEmpId})
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -229,33 +380,171 @@ export default function HistoryPage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card/60 p-3.5 shadow-sm backdrop-blur-xl">
-        <div className="flex items-center gap-2.5 flex-1 min-w-[260px] max-w-md">
-          <div className="relative w-full">
-            <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder="Search in my records..."
-              value={globalSearch}
-              onChange={(e) => {
-                setGlobalSearch(e.target.value);
+      <div className="rounded-2xl border border-border/70 bg-card/60 p-3 shadow-sm backdrop-blur-xl space-y-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto border-b border-border/50 pb-2.5 scrollbar-none">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('all');
+              setCurrentPage(1);
+              setPageInput('1');
+            }}
+            className={cn(
+              'flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer select-none',
+              activeTab === 'all'
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+            )}
+          >
+            <ClipboardList className="size-3.5" />
+            <span>All</span>
+            <span className={cn(
+              'rounded-full px-1.5 py-0.2 text-[10px] font-bold',
+              activeTab === 'all' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'
+            )}>
+              {allInvolvedRecords.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('created');
+              setCurrentPage(1);
+              setPageInput('1');
+            }}
+            className={cn(
+              'flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer select-none',
+              activeTab === 'created'
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+            )}
+          >
+            <Send className="size-3.5" />
+            <span>Created by You</span>
+            <span className={cn(
+              'rounded-full px-1.5 py-0.2 text-[10px] font-bold',
+              activeTab === 'created' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'
+            )}>
+              {createdRecords.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('raised');
+              setCurrentPage(1);
+              setPageInput('1');
+            }}
+            className={cn(
+              'flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer select-none',
+              activeTab === 'raised'
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+            )}
+          >
+            <UserCheck className="size-3.5" />
+            <span>Raised under You</span>
+            <span className={cn(
+              'rounded-full px-1.5 py-0.2 text-[10px] font-bold',
+              activeTab === 'raised' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'
+            )}>
+              {raisedRecords.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('responsible');
+              setCurrentPage(1);
+              setPageInput('1');
+            }}
+            className={cn(
+              'flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer select-none',
+              activeTab === 'responsible'
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+            )}
+          >
+            <ShieldCheck className="size-3.5" />
+            <span>Your Responsible Records</span>
+            <span className={cn(
+              'rounded-full px-1.5 py-0.2 text-[10px] font-bold',
+              activeTab === 'responsible' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'
+            )}>
+              {responsibleRecords.length}
+            </span>
+          </button>
+
+          {(isPPC || isAdmin) && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('ppc');
                 setCurrentPage(1);
                 setPageInput('1');
               }}
-              className="h-10 w-full rounded-xl border border-border/80 bg-background/80 pl-9 pr-3 text-xs text-foreground placeholder:text-muted-foreground shadow-sm outline-none transition-all focus:border-primary focus:ring-2 focus:ring-primary/20"
-            />
-          </div>
+              className={cn(
+                'flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer select-none',
+                activeTab === 'ppc'
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+              )}
+            >
+              <ClipboardList className="size-3.5" />
+              <span>PPC Queue</span>
+              <span className={cn(
+                'rounded-full px-1.5 py-0.2 text-[10px] font-bold',
+                activeTab === 'ppc' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'
+              )}>
+                {ppcActiveRecords.length}
+              </span>
+            </button>
+          )}
         </div>
 
-        {activeFiltersCount > 0 && (
-          <button
-            onClick={resetAllFilters}
-            className="flex h-10 items-center gap-1.5 rounded-xl border border-border/80 bg-card/60 px-3.5 text-xs font-semibold text-foreground hover:bg-accent transition-all shadow-sm"
-          >
-            <RotateCcw className="size-3.5" />
-            <span>Reset All ({activeFiltersCount})</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="flex items-center gap-2.5 flex-1 min-w-[240px] max-w-md">
+            <div className="relative w-full">
+              <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
+              <input
+                type="text"
+                placeholder="Search within tab..."
+                value={globalSearch}
+                onChange={(e) => {
+                  setGlobalSearch(e.target.value);
+                  setCurrentPage(1);
+                  setPageInput('1');
+                }}
+                className="h-9 w-full rounded-xl border border-border/80 bg-background/80 pl-9 pr-3 text-xs text-foreground placeholder:text-muted-foreground shadow-sm outline-none transition-all focus:border-primary focus:ring-2 focus:ring-primary/20"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <DateRangePicker
+              dateRange={dateRange}
+              onDateRangeChange={(range) => {
+                setDateRange(range);
+                setCurrentPage(1);
+                setPageInput('1');
+              }}
+            />
+
+            {activeFiltersCount > 0 && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="flex h-9 items-center gap-1.5 rounded-xl border border-border/80 bg-card/60 px-3 text-xs font-semibold text-foreground hover:bg-accent transition-all shadow-sm cursor-pointer"
+              >
+                <RotateCcw className="size-3.5" />
+                <span>Reset ({activeFiltersCount})</span>
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
       {error && (
@@ -265,11 +554,14 @@ export default function HistoryPage() {
       )}
 
       <div className="rounded-2xl border border-border/80 bg-card/70 shadow-md backdrop-blur-xl overflow-hidden flex flex-col">
-        <div className="overflow-x-auto overflow-y-auto max-h-[58vh] min-h-[380px] relative">
+        <div
+          className="overflow-x-auto overflow-y-auto relative transition-[height] duration-75"
+          style={{ height: `${tableHeight}px` }}
+        >
           <table className="w-full border-collapse text-left text-xs text-foreground">
             <thead className="sticky top-0 z-30 bg-muted/95 backdrop-blur-md border-b border-border shadow-sm">
               <tr>
-                <th className="border-r border-border/60 px-3 py-3 font-semibold text-muted-foreground text-center w-16 sticky left-0 z-40 bg-muted/95">
+                <th className="border-r border-border/60 px-3 py-3 font-semibold text-muted-foreground text-center w-28 sticky left-0 z-40 bg-muted/95">
                   Actions
                 </th>
                 {COLUMNS.map((col) => {
@@ -311,25 +603,27 @@ export default function HistoryPage() {
 
             <tbody className="divide-y divide-border/60">
               {loading ? (
-                Array.from({ length: 8 }).map((_, rIdx) => (
-                  <tr key={rIdx} className="animate-pulse">
-                    <td className="border-r border-border/60 px-3 py-3 sticky left-0 bg-card">
-                      <div className="h-4 w-10 bg-muted rounded" />
-                    </td>
-                    {COLUMNS.map((c) => (
-                      <td key={c.key} className="border-r border-border/60 px-3 py-3">
-                        <div className="h-4 bg-muted rounded w-24" />
-                      </td>
-                    ))}
-                  </tr>
-                ))
+                <tr>
+                  <td
+                    colSpan={COLUMNS.length + 1}
+                    className="py-24 text-center"
+                  >
+                    <div className="flex flex-col items-center justify-center gap-3">
+                      <div className="size-10 rounded-full border-4 border-primary/20 border-t-primary animate-spin" />
+                      <div className="space-y-0.5">
+                        <p className="text-sm font-semibold text-foreground">Loading data, please wait...</p>
+                        <p className="text-xs text-muted-foreground">Fetching records from server</p>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
               ) : paginatedRecords.length === 0 ? (
                 <tr>
                   <td
                     colSpan={COLUMNS.length + 1}
                     className="py-16 text-center text-sm font-medium text-muted-foreground"
                   >
-                    No active records found for your account.
+                    No records found in this category.
                   </td>
                 </tr>
               ) : (
@@ -339,13 +633,33 @@ export default function HistoryPage() {
                     className="transition-colors hover:bg-muted/40 cursor-default group"
                   >
                     <td className="border-r border-border/60 px-2.5 py-2.5 text-center whitespace-nowrap sticky left-0 bg-card/90 backdrop-blur z-20 group-hover:bg-muted/60">
-                      <button
-                        onClick={() => router.push(`/ng_major_issues/form?id=${encryptId(row.Id)}`)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-border/80 bg-background/80 px-2.5 py-1 text-[11px] font-semibold text-foreground shadow-sm hover:border-primary hover:bg-primary hover:text-primary-foreground transition-all"
-                      >
-                        <ExternalLink className="size-3" />
-                        <span>Edit</span>
-                      </button>
+                      <div className="flex items-center justify-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => router.push(`/ng_major_issues/form?id=${encryptId(row.Id)}`)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-border/80 bg-background/80 px-2 py-1 text-[11px] font-semibold text-foreground shadow-sm hover:border-primary hover:bg-primary hover:text-primary-foreground transition-all cursor-pointer"
+                          title="View Details"
+                        >
+                          <Eye className="size-3" />
+                          <span>View</span>
+                        </button>
+
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteIssue(row)}
+                            disabled={deletingId === row.Id}
+                            className="inline-flex items-center justify-center size-7 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive hover:text-destructive-foreground transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            title="Delete Issue (Admin Only)"
+                          >
+                            {deletingId === row.Id ? (
+                              <Loader2 className="size-3 animate-spin" />
+                            ) : (
+                              <Trash2 className="size-3" />
+                            )}
+                          </button>
+                        )}
+                      </div>
                     </td>
 
                     {COLUMNS.map((col) => (
@@ -371,83 +685,100 @@ export default function HistoryPage() {
           </table>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 bg-card/90 px-4 py-3">
+        <div
+          onPointerDown={handleResizeStart}
+          onTouchStart={handleResizeStart}
+          className="group relative flex h-3.5 w-full cursor-row-resize items-center justify-center bg-muted/40 hover:bg-primary/20 active:bg-primary/30 transition-colors border-y border-border/50 select-none touch-none"
+          title="Drag up or down to adjust table height"
+        >
+          <div className="flex items-center gap-1">
+            <div className="h-1 w-10 rounded-full bg-muted-foreground/30 group-hover:bg-primary/70 group-active:bg-primary transition-colors" />
+            <div className="size-1 rounded-full bg-muted-foreground/30 group-hover:bg-primary/70 group-active:bg-primary transition-colors" />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-card/90 px-4 py-3">
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground">Rows:</span>
             <select
               value={pageSize}
               onChange={(e) => {
                 setPageSize(Number(e.target.value));
-                goToPage(1);
+                setCurrentPage(1);
+                setPageInput('1');
               }}
-              className="h-8 rounded-lg border border-border bg-background px-2 text-xs font-medium text-foreground outline-none cursor-pointer"
+              className="h-8 rounded-lg border border-border/80 bg-background px-2 text-xs text-foreground outline-none cursor-pointer"
             >
-              {[10, 15, 25, 50, 100].map((s) => (
-                <option key={s} value={s}>
-                  {s}
+              {[10, 15, 25, 50, 100].map((size) => (
+                <option key={size} value={size}>
+                  {size}
                 </option>
               ))}
             </select>
-            <span className="text-xs text-muted-foreground ml-2">
-              Showing {totalRecords === 0 ? 0 : (currentPage - 1) * pageSize + 1} - {Math.min(currentPage * pageSize, totalRecords)} of {totalRecords}
-            </span>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span>Page</span>
+            <input
+              type="text"
+              value={pageInput}
+              onChange={(e) => setPageInput(e.target.value)}
+              onKeyDown={handlePageJump}
+              onBlur={() => setPageInput(String(currentPage))}
+              className="h-8 w-12 rounded-lg border border-border/80 bg-background text-center text-xs text-foreground outline-none focus:border-primary"
+            />
+            <span>of {totalPages}</span>
+            <span className="hidden sm:inline">({totalRecords} total)</span>
+          </div>
+
+          <div className="flex items-center gap-1">
             <button
-              onClick={() => goToPage(1)}
-              disabled={currentPage === 1}
+              type="button"
+              onClick={() => {
+                setCurrentPage(1);
+                setPageInput('1');
+              }}
+              disabled={currentPage <= 1}
+              className="flex size-8 items-center justify-center rounded-lg border border-border/80 bg-background text-foreground transition-colors hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               title="First Page"
-              className="flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-all"
             >
               <ChevronsLeft className="size-4" />
             </button>
             <button
-              onClick={() => goToPage(currentPage - 1)}
-              disabled={currentPage === 1}
+              type="button"
+              onClick={() => {
+                const next = Math.max(1, currentPage - 1);
+                setCurrentPage(next);
+                setPageInput(String(next));
+              }}
+              disabled={currentPage <= 1}
+              className="flex size-8 items-center justify-center rounded-lg border border-border/80 bg-background text-foreground transition-colors hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               title="Previous Page"
-              className="flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-all"
             >
               <ChevronLeft className="size-4" />
             </button>
-
-            <div className="flex items-center gap-1 px-2 text-xs font-medium text-foreground">
-              <span>Page</span>
-              <input
-                type="number"
-                min="1"
-                max={totalPages}
-                value={pageInput}
-                onChange={(e) => setPageInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    const p = parseInt(pageInput, 10);
-                    if (!isNaN(p)) goToPage(p);
-                  }
-                }}
-                onBlur={() => {
-                  const p = parseInt(pageInput, 10);
-                  if (!isNaN(p)) goToPage(p);
-                  else setPageInput(String(currentPage));
-                }}
-                className="h-7 w-12 rounded-md border border-border bg-background text-center text-xs font-semibold text-foreground outline-none focus:border-primary"
-              />
-              <span className="text-muted-foreground">/ {totalPages}</span>
-            </div>
-
             <button
-              onClick={() => goToPage(currentPage + 1)}
-              disabled={currentPage === totalPages}
+              type="button"
+              onClick={() => {
+                const next = Math.min(totalPages, currentPage + 1);
+                setCurrentPage(next);
+                setPageInput(String(next));
+              }}
+              disabled={currentPage >= totalPages}
+              className="flex size-8 items-center justify-center rounded-lg border border-border/80 bg-background text-foreground transition-colors hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               title="Next Page"
-              className="flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-all"
             >
               <ChevronRight className="size-4" />
             </button>
             <button
-              onClick={() => goToPage(totalPages)}
-              disabled={currentPage === totalPages}
+              type="button"
+              onClick={() => {
+                setCurrentPage(totalPages);
+                setPageInput(String(totalPages));
+              }}
+              disabled={currentPage >= totalPages}
+              className="flex size-8 items-center justify-center rounded-lg border border-border/80 bg-background text-foreground transition-colors hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               title="Last Page"
-              className="flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-all"
             >
               <ChevronsRight className="size-4" />
             </button>

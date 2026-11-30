@@ -27,7 +27,7 @@ export default async function handler(req, res) {
   try {
     const { viewType = 'ALL', employeeId = '', fromDate = '', toDate = '' } = req.query;
 
-    const safeViewType = viewType === 'HISTORY' ? 'HISTORY' : 'ALL';
+    const safeViewType = viewType === 'HISTORY' ? 'HISTORY' : viewType === 'PPC' ? 'PPC' : 'ALL';
     const safeEmployeeId = String(employeeId).replace(/'/g, "''");
     const safeFromDate = String(fromDate).replace(/'/g, "''");
     const safeToDate = String(toDate).replace(/'/g, "''");
