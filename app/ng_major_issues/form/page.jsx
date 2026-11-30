@@ -119,19 +119,33 @@ function formatISTDateTime(value) {
   if (!value) return '';
   try {
     const rawValue = value instanceof Date ? value.toISOString() : String(value).trim();
-    const dateTimeValue = rawValue.includes('T') ? rawValue : rawValue.replace(' ', 'T');
-    const hasTimeZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(dateTimeValue);
-    const date = new Date(hasTimeZone ? dateTimeValue : `${dateTimeValue}Z`);
-    if (Number.isNaN(date.getTime())) return rawValue;
+    const utcClockValue = (rawValue.includes('T') ? rawValue : rawValue.replace(' ', 'T'))
+      .replace(/(?:Z|[+-]\d{2}:?\d{2})$/i, '');
+    const parts = utcClockValue.match(
+      /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?$/
+    );
+    if (!parts) return rawValue;
+
+    const milliseconds = Number((parts[7] || '').padEnd(3, '0').slice(0, 3));
+    const utcMilliseconds = Date.UTC(
+      Number(parts[1]),
+      Number(parts[2]) - 1,
+      Number(parts[3]),
+      Number(parts[4]),
+      Number(parts[5]),
+      Number(parts[6] || 0),
+      milliseconds
+    );
+    const istDate = new Date(utcMilliseconds + 5.5 * 60 * 60 * 1000);
     const formatted = new Intl.DateTimeFormat('en-IN', {
-      timeZone: 'Asia/Kolkata',
+      timeZone: 'UTC',
       day: '2-digit',
       month: 'short',
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
       hour12: true,
-    }).format(date);
+    }).format(istDate);
     return `${formatted} IST`;
   } catch {
     return String(value);
