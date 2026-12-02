@@ -693,31 +693,14 @@ function IssueFormContent() {
     isAllHandlersClosed
   );
 
-  const isCreatedBy = useMemo(() => {
-    if (!currentEmpId || !metaStats.CreatedBy) return false;
-    const parsed = parseUserTag(metaStats.CreatedBy);
-    if (parsed.empId && parsed.empId.toUpperCase() === currentEmpId.toUpperCase()) {
-      return true;
-    }
-    return metaStats.CreatedBy.toUpperCase().includes(currentEmpId.toUpperCase());
-  }, [currentEmpId, metaStats.CreatedBy]);
-
-  const isAuthorizedForSection1 = Boolean(
-    !recordId ||
-    isAdmin ||
-    isPPC ||
-    isCreatedBy ||
-    isRaisedPerson ||
-    isAssignedHead
-  );
-
-  const canEditSection1 = isAdmin || (!isClosed && isAuthorizedForSection1);
+  const canEditSection1 = !recordId || isAdmin || (!isClosed && (isRaisedPerson || isPPC || isAssignedHead));
   const section1Disabled = !canEditSection1;
+  const adminOnlyFieldsDisabled = recordId > 0 && !isAdmin;
 
-  const lockReasonSection1 = !isAdmin && isClosed
+  const lockReasonSection1 = isClosed && !isAdmin
     ? 'Record is closed by both Handler and PPC'
-    : !isAuthorizedForSection1
-    ? 'Only Raised Person, Created By, Responsible Section Head, PPC, or Admin can edit'
+    : recordId && !isAdmin
+    ? 'Only the Raised Person, PPC, assigned Responsible Section Head(s), or Admin can edit'
     : undefined;
 
   const canEditPPC = isAdmin || (!isClosed && (isAdmin || isPPC) && isSec1Complete);
@@ -969,7 +952,7 @@ function IssueFormContent() {
       return;
     }
     if (!canEditSection1) {
-      toast.error('Only Raised Person, Created By, Responsible Section Head, PPC, or Admin can edit');
+      toast.error('Only the Raised Person, PPC, assigned Responsible Section Head(s), or Admin can edit');
       return;
     }
     const section1Payload = {
@@ -1397,13 +1380,22 @@ function IssueFormContent() {
         locked={section1Disabled}
         lockReason={lockReasonSection1}
         onSave={handleSaveSection1}
-        onReset={() => {
-          setSec1({
-            ...EMPTY_SECTION_1,
-            ...getCurrentISTDateTime(),
-            RaisedPersonId: raisedByEmployeeId,
-            RaisedPersonName: raisedByName,
-          });
+        onReset={recordId > 0 && !isAdmin ? undefined : () => {
+          setSec1((current) => recordId
+            ? {
+                ...EMPTY_SECTION_1,
+                IssueNumber: current.IssueNumber,
+                DateRaised: current.DateRaised,
+                TimeRaised: current.TimeRaised,
+                RaisedPersonId: current.RaisedPersonId,
+                RaisedPersonName: current.RaisedPersonName,
+              }
+            : {
+                ...EMPTY_SECTION_1,
+                ...getCurrentISTDateTime(),
+                RaisedPersonId: raisedByEmployeeId,
+                RaisedPersonName: raisedByName,
+              });
           setValError1('');
         }}
         saveState={saveState1}
@@ -1452,7 +1444,7 @@ function IssueFormContent() {
               value={sec1.RaisedSection}
               onChange={(val) => setSec1((p) => ({ ...p, RaisedSection: val }))}
               placeholder="Select Raised Section"
-              disabled={section1Disabled}
+              disabled={adminOnlyFieldsDisabled}
             />
           </div>
 
@@ -1463,7 +1455,7 @@ function IssueFormContent() {
               value={sec1.SubSection}
               onChange={(val) => setSec1((p) => ({ ...p, SubSection: val }))}
               placeholder="Select Sub Section"
-              disabled={section1Disabled}
+              disabled={adminOnlyFieldsDisabled}
             />
           </div>
 
@@ -1490,7 +1482,7 @@ function IssueFormContent() {
               value={sec1.TypeOfRequest}
               onChange={(val) => setSec1((p) => ({ ...p, TypeOfRequest: val }))}
               placeholder="Select Request Type"
-              disabled={section1Disabled}
+              disabled={adminOnlyFieldsDisabled}
             />
           </div>
 
@@ -1501,7 +1493,7 @@ function IssueFormContent() {
               value={sec1.EffectsOn}
               onChange={(val) => setSec1((p) => ({ ...p, EffectsOn: val }))}
               placeholder="Select Effects On"
-              disabled={section1Disabled}
+              disabled={adminOnlyFieldsDisabled}
             />
           </div>
 
@@ -1511,13 +1503,13 @@ function IssueFormContent() {
               id="Description"
               value={sec1.Description}
               onChange={(e) => setSec1((p) => ({ ...p, Description: e.target.value }))}
-              disabled={section1Disabled}
+              disabled={adminOnlyFieldsDisabled}
               rows={3}
               placeholder="Describe the issue in detail..."
               className={cn(
                 'w-full rounded-xl border border-border/80 bg-card/60 p-3.5 text-sm shadow-sm backdrop-blur transition-all resize-y outline-none',
                 'text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20',
-                section1Disabled ? 'cursor-not-allowed opacity-50 bg-muted/40' : 'cursor-text'
+                adminOnlyFieldsDisabled ? 'cursor-not-allowed opacity-50 bg-muted/40' : 'cursor-text'
               )}
             />
           </div>
@@ -1529,7 +1521,7 @@ function IssueFormContent() {
               value={sec1.ResponsibleSection}
               onChange={(val) => setSec1((p) => ({ ...p, ResponsibleSection: val }))}
               placeholder="Select Responsible Section"
-              disabled={section1Disabled}
+              disabled={adminOnlyFieldsDisabled}
             />
           </div>
 
@@ -1543,7 +1535,7 @@ function IssueFormContent() {
                 setSec1((p) => ({ ...p, FirstLevelInformedId: val, FirstLevelInformedName: u?.Username || '' }));
               }}
               placeholder="Select First Level Contact"
-              disabled={section1Disabled}
+              disabled={adminOnlyFieldsDisabled}
             />
           </div>
 

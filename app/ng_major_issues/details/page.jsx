@@ -361,7 +361,7 @@ function IssueDetailsContent() {
                 <h3 className="flex items-center gap-1.5 text-sm font-semibold"><ClipboardList className="size-4 text-primary" />Activity / Tracking Log</h3>
                 <button type="button" onClick={() => setActiveTab('Activity')} className="text-xs font-semibold text-primary hover:underline">View all</button>
               </div>
-              <div className="min-h-[180px] max-h-[360px] overflow-y-auto overscroll-contain pr-1">
+              <div className="min-h-[180px] max-h-[360px] overflow-y-auto overscroll-contain pr-1 xl:min-h-[320px] xl:max-h-[480px]">
                 <ActivityList logs={sortedLogs} />
               </div>
             </section>
