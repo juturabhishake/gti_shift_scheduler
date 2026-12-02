@@ -334,7 +334,7 @@ export default function ViewPage() {
           <table className="w-full border-collapse text-left text-xs text-foreground">
             <thead className="sticky top-0 z-30 bg-muted/95 backdrop-blur-md border-b border-border shadow-sm">
               <tr>
-                <th className="border-r border-border/60 px-3 py-3 font-semibold text-muted-foreground text-center w-28 sticky left-0 z-40 bg-muted/95">
+                <th className="border-r border-border/60 px-2 py-2 font-semibold text-muted-foreground text-center w-24 sticky left-0 z-40 bg-muted/95">
                   Actions
                 </th>
                 {COLUMNS.map((col) => {
@@ -345,7 +345,7 @@ export default function ViewPage() {
                   return (
                     <th
                       key={col.key}
-                      className="border-r border-border/60 px-3 py-2.5 font-semibold text-foreground whitespace-nowrap min-w-[150px]"
+                      className="border-r border-border/60 px-2 py-2 font-semibold text-foreground whitespace-nowrap min-w-[125px] text-[11px]"
                     >
                       <div className="flex items-center justify-between gap-1.5">
                         <span
@@ -405,12 +405,12 @@ export default function ViewPage() {
                     key={row.Id ?? idx}
                     className="transition-colors hover:bg-muted/40 cursor-default group"
                   >
-                    <td className="border-r border-border/60 px-2.5 py-2.5 text-center whitespace-nowrap sticky left-0 bg-card/90 backdrop-blur z-20 group-hover:bg-muted/60">
+                    <td className="border-r border-border/60 px-2 py-1.5 text-center whitespace-nowrap sticky left-0 bg-card/90 backdrop-blur z-20 group-hover:bg-muted/60">
                       <div className="flex items-center justify-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => router.push(`/ng_major_issues/form?id=${encryptId(row.Id)}`)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-border/80 bg-background/80 px-2 py-1 text-[11px] font-semibold text-foreground shadow-sm hover:border-primary hover:bg-primary hover:text-primary-foreground transition-all cursor-pointer"
+                          onClick={() => router.push(`/ng_major_issues/details?id=${encryptId(row.Id)}&from=view`)}
+                          className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-background/80 px-1.5 py-1 text-[10px] font-semibold text-foreground shadow-sm hover:border-primary hover:bg-primary hover:text-primary-foreground transition-all cursor-pointer"
                           title="View Details"
                         >
                           <Eye className="size-3" />
@@ -439,7 +439,7 @@ export default function ViewPage() {
                       <td
                         key={col.key}
                         className={cn(
-                          'border-r border-border/60 px-3 py-2.5 whitespace-nowrap text-xs text-foreground/90',
+                          'border-r border-border/60 px-2 py-1.5 whitespace-nowrap text-[11px] text-foreground/90',
                           col.key === 'Description' && 'max-w-[280px] truncate'
                         )}
                         title={col.key === 'Description' ? String(row[col.key] ?? '') : undefined}

@@ -487,6 +487,8 @@ function IssueFormContent() {
   const rawIdParam = searchParams.get('id');
   const idParam = rawIdParam ? decryptId(rawIdParam) : null;
   const issueNumberParam = searchParams.get('issueNumber')?.trim() || null;
+  const returnToParam = searchParams.get('returnTo');
+  const returnToPath = returnToParam === 'history' ? '/ng_major_issues/history' : '/ng_major_issues/view';
   const isEditMode = Boolean(idParam || issueNumberParam);
   const PAGE_ID_FOR_THIS_FORM = 2034;
   
@@ -805,11 +807,7 @@ function IssueFormContent() {
             TaskCompletionPeriod: calcPeriod(expectedTargetDate, actualCompletionDate),
           });
         } else {
-          toast.error(
-            idParam
-              ? `Record #${idParam} not found.`
-              : `Issue #${issueNumberParam} not found.`
-          );
+          router.replace(returnToPath);
         }
       })
       .catch((err) => {
@@ -825,7 +823,7 @@ function IssueFormContent() {
     return () => {
       cancelled = true;
     };
-  }, [idParam, issueNumberParam]);
+  }, [idParam, issueNumberParam, returnToPath, router]);
 
   const currentIssueNumber = sec1.IssueNumber;
 

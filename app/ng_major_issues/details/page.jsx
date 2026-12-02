@@ -1,0 +1,631 @@
+'use client';
+
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import Image from 'next/image';
+import { createPortal } from 'react-dom';
+import {
+  ArrowLeft,
+  Activity,
+  CalendarDays,
+  Check,
+  Circle,
+  CircleX,
+  ClipboardList,
+  ExternalLink,
+  History,
+  Image as ImageIcon,
+  Loader2,
+  MessageSquareText,
+  Paperclip,
+  Pencil,
+  PlusCircle,
+  ShieldAlert,
+  Trash2,
+  UserRound,
+  Users,
+  X,
+} from 'lucide-react';
+import { decryptId, encryptId } from '@/lib/crypto';
+import { useAccessCheck } from '@/lib/useAccessCheck';
+import { useIssues } from '@/app/ng_major_issues/context/IssuesContext';
+
+const TABS = ['Overview', 'Assignments', 'Activity', 'Attachments', 'Images'];
+const LOG_FILTERS = [
+  { key: 'all', label: 'All Logs' },
+  { key: 'activity', label: 'Activity' },
+  { key: 'comments', label: 'Comments' },
+];
+
+function getReturnPath(value) {
+  return value === 'history' ? '/ng_major_issues/history' : '/ng_major_issues/view';
+}
+
+function formatDate(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? String(value).split('T')[0]
+    : date.toLocaleDateString();
+}
+
+function formatDateTime(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+}
+
+function fileIsImage(file) {
+  const type = String(file.FileType || '').toLowerCase();
+  const name = String(file.FileName || file.FilePath || '').toLowerCase();
+  return Boolean(file.FilePath) && (type.startsWith('image/') || /\.(avif|bmp|gif|heic|heif|jfif|jpe?g|png|svg|tiff?|webp)$/.test(name));
+}
+
+function formatFileSize(size) {
+  const bytes = Number(size);
+  if (!Number.isFinite(bytes) || bytes <= 0) return '—';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function DetailField({ label, value, wide = false }) {
+  return (
+    <div className={`min-w-0 border-b border-border/60 py-1.5 ${wide ? 'sm:col-span-2' : ''}`}>
+      <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 whitespace-pre-wrap break-words text-[13px] text-foreground">{value || '—'}</dd>
+    </div>
+  );
+}
+
+function EmptyState({ children }) {
+  return <p className="px-3 py-6 text-center text-xs text-muted-foreground">{children}</p>;
+}
+
+function IssueDetailsContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const encryptedId = searchParams.get('id') || '';
+  const id = decryptId(encryptedId);
+  const from = searchParams.get('from');
+  const returnPath = getReturnPath(from);
+  const { isLoading: isAccessLoading, hasAccess } = useAccessCheck(from === 'history' ? 2035 : 2036);
+  const { allUsers } = useIssues();
+  const [record, setRecord] = useState(null);
+  const [attachments, setAttachments] = useState([]);
+  const [handlers, setHandlers] = useState([]);
+  const [logs, setLogs] = useState([]);
+  const [activeTab, setActiveTab] = useState('Overview');
+  const [logFilter, setLogFilter] = useState('all');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (isAccessLoading || !hasAccess) return;
+    if (!id || !/^[1-9]\d*$/.test(String(id))) {
+      router.replace(returnPath);
+      return;
+    }
+
+    let cancelled = false;
+    async function loadIssue() {
+      setLoading(true);
+      setError('');
+      try {
+        const query = `issueId=${encodeURIComponent(id)}`;
+        const [issueResponse, attachmentResponse, handlerResponse, logResponse] = await Promise.all([
+          fetch(`/api/issues/get?id=${encodeURIComponent(id)}`),
+          fetch(`/api/issues/attachments?${query}`),
+          fetch(`/api/issues/handler-status?${query}`),
+          fetch(`/api/issues/logs?${query}`),
+        ]);
+        if (!issueResponse.ok) throw new Error('Unable to load issue details.');
+        if (!attachmentResponse.ok || !handlerResponse.ok || !logResponse.ok) {
+          throw new Error('Unable to load issue attachments or tracking history.');
+        }
+        const issue = await issueResponse.json();
+        if (!issue) {
+          router.replace(returnPath);
+          return;
+        }
+        const [issueAttachments, issueHandlers, issueLogs] = await Promise.all([
+          attachmentResponse.ok ? attachmentResponse.json() : [],
+          handlerResponse.ok ? handlerResponse.json() : [],
+          logResponse.ok ? logResponse.json() : [],
+        ]);
+        if (!cancelled) {
+          setRecord(issue);
+          setAttachments(Array.isArray(issueAttachments) ? issueAttachments : []);
+          setHandlers(Array.isArray(issueHandlers) ? issueHandlers : []);
+          setLogs(Array.isArray(issueLogs) ? issueLogs : []);
+        }
+      } catch (loadError) {
+        if (!cancelled) setError(loadError.message || 'Unable to load issue details.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    loadIssue();
+    return () => {
+      cancelled = true;
+    };
+  }, [hasAccess, id, isAccessLoading, returnPath, router]);
+
+  const sortedAttachments = useMemo(
+    () => [...attachments].sort((a, b) => new Date(a.CreatedAt || 0) - new Date(b.CreatedAt || 0)),
+    [attachments]
+  );
+  const images = useMemo(() => sortedAttachments.filter(fileIsImage), [sortedAttachments]);
+  const assignments = useMemo(() => {
+    const assignedIds = String(record?.ResponsibleSectionHeadId || '')
+      .split(',')
+      .map((employeeId) => employeeId.trim())
+      .filter(Boolean);
+    return assignedIds.map((employeeId) => {
+      const user = allUsers.find((item) => String(item.EmployeeId) === employeeId);
+      const status = handlers.find((item) => String(item.HandlerEmpId) === employeeId);
+      return {
+        empId: employeeId,
+        name: user?.Username || status?.HandlerName || employeeId,
+        department: user?.Position || user?.Department || 'Section Head',
+        status: status?.Status || 'Open',
+      };
+    });
+  }, [allUsers, handlers, record]);
+  const sortedLogs = useMemo(
+    () => [...logs].sort((a, b) => new Date(b.CreatedAt || 0) - new Date(a.CreatedAt || 0)),
+    [logs]
+  );
+  const logCounts = useMemo(() => ({
+    all: sortedLogs.length,
+    activity: sortedLogs.filter((log) => log.LogType !== 'COMMENT').length,
+    comments: sortedLogs.filter((log) => log.LogType === 'COMMENT').length,
+  }), [sortedLogs]);
+  const filteredLogs = useMemo(() => {
+    if (logFilter === 'comments') return sortedLogs.filter((log) => log.LogType === 'COMMENT');
+    if (logFilter === 'activity') return sortedLogs.filter((log) => log.LogType !== 'COMMENT');
+    return sortedLogs;
+  }, [logFilter, sortedLogs]);
+  const ppcSubmission = String(record?.SubmissionStatus || '').trim().toLowerCase();
+  const ppcTaskStatus = String(record?.TaskCompletionStatusByPPC || '').trim().toLowerCase();
+  const allHandlersClosed = assignments.length > 0 && assignments.every((handler) => String(handler.status).trim().toLowerCase() === 'closed');
+  const issueIsClosed = allHandlersClosed && ppcTaskStatus === 'closed';
+  const progressSteps = [
+    { label: 'Issue Raised', state: 'complete', detail: formatDate(record?.DateRaised) },
+    {
+      label: 'PPC Review',
+      state: ppcSubmission === 'rejected' ? 'rejected' : ['submitted', 'solved'].includes(ppcSubmission) ? 'complete' : 'active',
+      detail: record?.SubmissionStatus || 'Awaiting review',
+    },
+    {
+      label: 'Handler Tasks',
+      state: allHandlersClosed ? 'complete' : ppcSubmission === 'submitted' ? 'active' : 'pending',
+      detail: `${assignments.filter((handler) => String(handler.status).toLowerCase() === 'closed').length}/${assignments.length} closed`,
+    },
+    {
+      label: 'PPC Close',
+      state: ppcTaskStatus === 'closed' ? 'complete' : allHandlersClosed ? 'active' : 'pending',
+      detail: record?.TaskCompletionStatusByPPC || 'Pending',
+    },
+    {
+      label: 'Issue Closed',
+      state: issueIsClosed ? 'complete' : 'pending',
+      detail: issueIsClosed ? 'Closed' : 'Open',
+    },
+  ];
+  if (isAccessLoading || loading) {
+    return (
+      <div className="flex min-h-[50vh] items-center justify-center">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Loader2 className="size-4 animate-spin text-primary" />
+          Loading issue details…
+        </div>
+      </div>
+    );
+  }
+
+  if (!hasAccess) return null;
+
+  if (error) {
+    return (
+      <div className="mx-auto mt-8 max-w-lg rounded-lg border border-border bg-card p-5 text-center">
+        <ShieldAlert className="mx-auto mb-2 size-6 text-destructive" />
+        <p className="text-sm font-semibold">Could not load this issue</p>
+        <p className="mt-1 text-xs text-muted-foreground">{error}</p>
+        <button type="button" onClick={() => router.push(returnPath)} className="mt-3 rounded-md border px-3 py-1.5 text-xs hover:bg-muted">
+          Back to list
+        </button>
+      </div>
+    );
+  }
+
+  if (!record) return null;
+
+  const formUrl = `/ng_major_issues/form?id=${encodeURIComponent(encryptId(record.Id))}&returnTo=${from === 'history' ? 'history' : 'view'}`;
+  const primaryImage = images[0];
+  const fields = [
+    ['Category', record.TypeOfRequest],
+    ['Sub Category', record.SubSection],
+    ['Priority', record.PriorityCategory],
+    ['Reported By', record.RaisedPersonName],
+    ['Department', record.RaisedSection],
+    ['Location', record.ResponsibleSection],
+    ['Date Raised', formatDate(record.DateRaised)],
+    ['Target Date', formatDate(record.ExpectedTargetDate)],
+    ['Status', record.SubmissionStatus],
+    ['Description', record.Description],
+    ['Effects On', record.EffectsOn],
+  ];
+
+  return (
+    <main className="mx-auto min-w-0 w-full space-y-2 p-2 sm:p-2">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <button type="button" onClick={() => router.push(returnPath)} aria-label="Back to issue list" className="rounded-md border border-border bg-card p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+            <ArrowLeft className="size-4" />
+          </button>
+          <h1 className="truncate text-lg font-semibold tracking-tight">Issue Overview</h1>
+        </div>
+        <button type="button" onClick={() => router.push(formUrl)} className="inline-flex items-center gap-1.5 rounded-md border border-primary/40 bg-primary/5 px-3 py-2 text-sm font-semibold text-primary hover:bg-primary/10">
+          <Pencil className="size-4" />
+          Edit
+        </button>
+      </header>
+
+      <section className="grid gap-2 rounded-lg border border-border bg-card p-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="text-base font-bold">{record.IssueNumber || `Issue #${record.Id}`}</h2>
+          <span className="rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary">{record.PriorityCategory || 'No priority'}</span>
+          <span className="truncate text-sm font-semibold">{record.Description || 'Issue details'}</span>
+          <span className="text-xs text-muted-foreground">Reported {formatDateTime(record.CreatedAt || record.DateRaised)}</span>
+        </div>
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <CalendarDays className="size-4" />
+          <span>{record.SubmissionStatus || 'No status'}</span>
+          <span className="mx-1">·</span>
+          <span>Due {formatDate(record.ExpectedTargetDate)}</span>
+        </div>
+      </section>
+
+      <nav className="flex gap-1 overflow-x-auto border-b border-border/70" aria-label="Issue detail sections">
+        {TABS.map((tab) => {
+          const count = tab === 'Images' ? images.length
+            : tab === 'Attachments' ? attachments.length
+              : tab === 'Activity' ? logs.length
+                : tab === 'Assignments' ? assignments.length
+                  : null;
+          return (
+            <button key={tab} type="button" onClick={() => setActiveTab(tab)} className={`shrink-0 border-b-2 px-3 py-2 text-xs font-medium ${activeTab === tab ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+              {tab}{count !== null ? ` (${count})` : ''}
+            </button>
+          );
+        })}
+      </nav>
+
+      {activeTab === 'Overview' && (
+        <div className="grid min-w-0 gap-2 xl:grid-cols-[minmax(0,1fr)_minmax(260px,0.42fr)]">
+          <div className="min-w-0 space-y-2">
+            <section className="grid min-w-0 gap-2 rounded-lg border border-border bg-card p-2 sm:grid-cols-[minmax(150px,0.65fr)_minmax(0,1fr)]">
+              <div className="relative flex min-h-36 items-center justify-center overflow-hidden rounded-md bg-muted sm:min-h-44">
+                {primaryImage ? (
+                  <a href={primaryImage.FilePath} target="_blank" rel="noopener noreferrer" className="block h-full min-h-36 w-full rounded-md border border-border sm:min-h-44">
+                    <Image src={primaryImage.FilePath} alt={primaryImage.FileName || 'Issue image'} width={640} height={360} unoptimized className="h-full min-h-36 w-full rounded-md border border-border object-cover sm:min-h-44" />
+                  </a>
+                ) : (
+                  <div className="flex flex-col items-center gap-1 text-muted-foreground">
+                    <ImageIcon className="size-6" />
+                    <span className="text-xs">No image uploaded</span>
+                  </div>
+                )}
+              </div>
+              <dl className="grid content-start gap-x-3 sm:grid-cols-2">
+                {fields.map(([label, value]) => <DetailField key={label} label={label} value={value} wide={label === 'Description'} />)}
+              </dl>
+            </section>
+
+            <ProgressTracker steps={progressSteps} rejected={ppcSubmission === 'rejected'} handlers={assignments} />
+
+            <section className="rounded-lg border border-border bg-card p-2">
+              <div className="mb-1.5 flex items-center justify-between">
+                <h3 className="flex items-center gap-1.5 text-sm font-semibold"><ImageIcon className="size-4 text-primary" />Image History ({images.length})</h3>
+                <button type="button" onClick={() => setActiveTab('Images')} className="text-xs font-semibold text-primary hover:underline">View all</button>
+              </div>
+              {images.length ? (
+                <div className="flex snap-x gap-2 overflow-x-auto pb-2">
+                  {images.map((image) => (
+                    <a key={image.Id || image.FilePath} href={image.FilePath} target="_blank" rel="noopener noreferrer" className="w-40 shrink-0 snap-start overflow-hidden rounded-md border border-border bg-background sm:w-48">
+                      <Image src={image.FilePath} alt={image.FileName || 'Issue image'} width={320} height={180} unoptimized className="h-24 w-full border-b border-border object-cover sm:h-28" />
+                      <span className="block truncate px-2 py-1.5 text-xs font-medium">{image.FileName || 'Image'}</span>
+                      <span className="block px-2 pb-1.5 text-[10px] text-muted-foreground">{formatDateTime(image.CreatedAt)}</span>
+                    </a>
+                  ))}
+                </div>
+              ) : <EmptyState>No images uploaded.</EmptyState>}
+            </section>
+
+            <section className="rounded-lg border border-border bg-card p-2">
+              <div className="mb-1.5 flex items-center justify-between">
+                <h3 className="flex items-center gap-1.5 text-sm font-semibold"><Paperclip className="size-4 text-primary" />Attachments ({attachments.length})</h3>
+                <button type="button" onClick={() => setActiveTab('Attachments')} className="text-xs font-semibold text-primary hover:underline">View all</button>
+              </div>
+              <AttachmentTable files={sortedAttachments} />
+            </section>
+          </div>
+
+          <aside className="min-w-0 space-y-2">
+            <section className="rounded-lg border border-border bg-card p-2">
+              <h3 className="mb-1.5 flex items-center gap-1.5 text-sm font-semibold"><UserRound className="size-4 text-primary" />Assigned To ({assignments.length})</h3>
+              <AssignmentTable handlers={assignments} />
+            </section>
+            <section className="rounded-lg border border-border bg-card p-2">
+              <div className="mb-1.5 flex items-center justify-between">
+                <h3 className="flex items-center gap-1.5 text-sm font-semibold"><ClipboardList className="size-4 text-primary" />Activity / Tracking Log</h3>
+                <button type="button" onClick={() => setActiveTab('Activity')} className="text-xs font-semibold text-primary hover:underline">View all</button>
+              </div>
+              <div className="min-h-[180px] max-h-[360px] overflow-y-auto overscroll-contain pr-1">
+                <ActivityList logs={sortedLogs} />
+              </div>
+            </section>
+            <section className="grid grid-cols-2 gap-1.5 rounded-lg border border-border bg-card p-2">
+              <SummaryItem label="Assignments" value={assignments.length} icon={Users} />
+              <SummaryItem label="Activity Logs" value={logs.length} icon={Activity} />
+              <SummaryItem label="Attachments" value={attachments.length} icon={Paperclip} />
+              <SummaryItem label="Images" value={images.length} icon={ImageIcon} />
+            </section>
+          </aside>
+        </div>
+      )}
+
+      {activeTab === 'Assignments' && <section className="rounded-lg border border-border bg-card p-2 sm:p-3"><h3 className="mb-2 text-sm font-semibold">Assignment Log</h3><AssignmentTable handlers={assignments} /></section>}
+      {activeTab === 'Activity' && (
+        <section className="rounded-lg border border-border bg-card p-2 sm:p-3">
+          <h3 className="mb-2 text-sm font-semibold">Activity / Tracking Log</h3>
+          <div className="mb-2 flex gap-1 overflow-x-auto border-b border-border/70">
+            {LOG_FILTERS.map((filter) => (
+              <button key={filter.key} type="button" onClick={() => setLogFilter(filter.key)} className={`shrink-0 border-b-2 px-3 py-2 text-xs font-medium ${logFilter === filter.key ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+                {filter.label} ({logCounts[filter.key]})
+              </button>
+            ))}
+          </div>
+          <ActivityList logs={filteredLogs} />
+        </section>
+      )}
+      {activeTab === 'Attachments' && <section className="rounded-lg border border-border bg-card p-2 sm:p-3"><h3 className="mb-2 text-sm font-semibold">Attachments ({attachments.length})</h3><AttachmentTable files={sortedAttachments} /></section>}
+      {activeTab === 'Images' && (
+        <section className="rounded-lg border border-border bg-card p-2">
+          <h3 className="mb-2 text-sm font-semibold">Image History ({images.length})</h3>
+          {images.length ? <div className="flex snap-x gap-2 overflow-x-auto pb-2">{images.map((image) => <a key={image.Id || image.FilePath} href={image.FilePath} target="_blank" rel="noopener noreferrer" className="w-48 shrink-0 snap-start overflow-hidden rounded-md border border-border bg-background sm:w-56"><Image src={image.FilePath} alt={image.FileName || 'Issue image'} width={400} height={240} unoptimized className="h-32 w-full border-b border-border object-cover sm:h-40" /><div className="p-2"><p className="truncate text-xs font-medium">{image.FileName || 'Image'}</p><p className="text-[10px] text-muted-foreground">{formatDateTime(image.CreatedAt)}</p></div></a>)}</div> : <EmptyState>No images uploaded.</EmptyState>}
+        </section>
+      )}
+    </main>
+  );
+}
+
+function SummaryItem({ label, value, icon: Icon }) {
+  return (
+    <div className="flex items-center gap-2 rounded-md bg-muted/50 px-2.5 py-2">
+      <Icon className="size-4 shrink-0 text-primary" />
+      <div className="min-w-0">
+        <p className="text-sm font-bold leading-tight">{value}</p>
+        <p className="truncate text-[10px] text-muted-foreground">{label}</p>
+      </div>
+    </div>
+  );
+}
+
+function ProgressTracker({ steps, rejected, handlers }) {
+  const [handlerPopup, setHandlerPopup] = useState(null);
+  const closeTimer = useRef(null);
+
+  function clearCloseTimer() {
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    closeTimer.current = null;
+  }
+
+  function positionPopup(x, y, pinned) {
+    const popupWidth = Math.min(288, window.innerWidth - 16);
+    const popupHeight = Math.min(240, window.innerHeight - 16);
+    setHandlerPopup({
+      left: Math.max(8, Math.min(x + 12, window.innerWidth - popupWidth - 8)),
+      top: Math.max(8, Math.min(y + 12, window.innerHeight - popupHeight - 8)),
+      pinned,
+    });
+  }
+
+  function showAtPointer(event) {
+    clearCloseTimer();
+    positionPopup(event.clientX, event.clientY, false);
+  }
+
+  function showNearButton(event) {
+    clearCloseTimer();
+    const bounds = event.currentTarget.getBoundingClientRect();
+    positionPopup(bounds.left + bounds.width / 2, bounds.bottom, false);
+  }
+
+  function showForTouchOrKeyboard(event) {
+    if (event.detail !== 0 && !window.matchMedia('(hover: none)').matches) return;
+    clearCloseTimer();
+    const bounds = event.currentTarget.getBoundingClientRect();
+    positionPopup(bounds.left + bounds.width / 2, bounds.bottom, true);
+  }
+
+  function scheduleClose() {
+    if (handlerPopup?.pinned) return;
+    clearCloseTimer();
+    closeTimer.current = setTimeout(() => setHandlerPopup(null), 180);
+  }
+
+  useEffect(() => () => clearCloseTimer(), []);
+
+  return (
+    <section className="relative rounded-lg border border-border bg-card p-2.5 sm:p-3">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">Current Progress</h3>
+        {rejected && <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive">PPC Rejected</span>}
+      </div>
+      <div className="lg:overflow-x-auto lg:pb-1">
+        <div className="grid grid-cols-2 gap-2 lg:flex lg:min-w-[620px] lg:items-start lg:gap-0">
+          {steps.map((step, index) => {
+            const Icon = step.state === 'complete' ? Check : step.state === 'rejected' ? CircleX : Circle;
+            const iconClass = step.state === 'complete'
+              ? 'border-emerald-600 bg-emerald-600 text-white'
+              : step.state === 'rejected'
+                ? 'border-destructive bg-destructive text-destructive-foreground'
+                : step.state === 'active'
+                  ? 'border-primary bg-primary/10 text-primary'
+                  : 'border-muted-foreground/40 bg-background text-muted-foreground/60';
+            const connectorClass = steps[index + 1]?.state === 'complete'
+              ? 'bg-emerald-600'
+              : step.state === 'complete' || step.state === 'active'
+                ? 'bg-primary'
+                : 'bg-border';
+            const stepContent = (
+              <>
+                  <span className={`mx-auto flex size-7 items-center justify-center rounded-full border-2 ${iconClass}`}>
+                  <Icon className="size-3.5" />
+                </span>
+                  <span className="mt-1 block text-[11px] font-semibold leading-tight lg:text-center">{step.label}</span>
+                  <span className={`mt-0.5 block max-w-full break-words text-[10px] ${step.state === 'rejected' ? 'text-destructive' : 'text-muted-foreground'} lg:truncate lg:text-center`}>{step.detail}</span>
+              </>
+            );
+            return (
+              <React.Fragment key={step.label}>
+                  <div className="min-w-0 rounded-md bg-muted/30 p-1.5 text-left lg:flex lg:w-24 lg:shrink-0 lg:flex-col lg:items-center lg:bg-transparent lg:p-0 lg:text-center">
+                  {step.label === 'Handler Tasks' ? (
+                    <button
+                      type="button"
+                      aria-expanded={Boolean(handlerPopup)}
+                      aria-label={`Handler task status, ${handlers.length} assigned`}
+                      onClick={showForTouchOrKeyboard}
+                      onMouseEnter={showAtPointer}
+                      onMouseLeave={scheduleClose}
+                      onFocus={showNearButton}
+                      className="w-full rounded-md px-1 py-1 hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:pb-1"
+                    >
+                      {stepContent}
+                    </button>
+                  ) : stepContent}
+                </div>
+                {index < steps.length - 1 && <div className={`hidden lg:mt-3.5 lg:block lg:h-0.5 lg:min-w-6 lg:flex-1 ${connectorClass}`} />}
+              </React.Fragment>
+            );
+          })}
+        </div>
+      </div>
+      {handlerPopup && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed z-[100] w-[calc(100vw-1rem)] max-w-72 rounded-lg border border-border bg-popover p-2.5 shadow-xl"
+          style={{ left: handlerPopup.left, top: handlerPopup.top }}
+          onMouseEnter={clearCloseTimer}
+          onMouseLeave={() => {
+            if (!handlerPopup.pinned) setHandlerPopup(null);
+          }}
+        >
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <h4 className="text-xs font-semibold">Handler Tasks ({handlers.length})</h4>
+            <button type="button" onClick={() => setHandlerPopup(null)} aria-label="Close handler task details" className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
+              <X className="size-3.5" />
+            </button>
+          </div>
+          {handlers.length ? (
+            <ul className="max-h-52 space-y-1 overflow-y-auto">
+              {handlers.map((handler) => (
+                <li key={handler.empId} className="flex min-w-0 items-center justify-between gap-2 rounded-md bg-muted/40 px-2 py-1.5 text-xs">
+                  <span className="min-w-0 truncate font-medium">{handler.name} <span className="font-normal text-muted-foreground">({handler.department})</span></span>
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${String(handler.status).toLowerCase() === 'closed' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-primary/10 text-primary'}`}>{handler.status}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-xs text-muted-foreground">No handlers assigned.</p>}
+        </div>,
+        document.body
+      )}
+    </section>
+  );
+}
+
+function AssignmentTable({ handlers }) {
+  if (!handlers.length) return <div className="flex min-h-[140px] items-center justify-center"><EmptyState>No assignments found.</EmptyState></div>;
+  return (
+    <div className="min-h-[140px] max-h-[280px] overflow-auto overscroll-contain">
+      <table className="w-full min-w-[360px] border-separate border-spacing-0 text-left text-[11px]">
+        <thead className="text-muted-foreground"><tr><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">#</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Assigned To</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Department</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Status</th></tr></thead>
+        <tbody className="divide-y divide-border/60">
+          {handlers.map((handler, index) => <tr key={handler.Id || handler.empId || handler.HandlerEmpId || index}><td className="px-1.5 py-2">{index + 1}</td><td className="px-1.5 py-2 font-medium">{handler.name || handler.HandlerName || handler.Name || handler.HandlerEmpId || '—'}</td><td className="px-1.5 py-2">{handler.department || handler.Department || handler.Position || '—'}</td><td className="px-1.5 py-2">{handler.status || handler.Status || '—'}</td></tr>)}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function AttachmentTable({ files }) {
+  if (!files.length) return <div className="flex min-h-[200px] items-center justify-center"><EmptyState>No attachments uploaded.</EmptyState></div>;
+  return (
+    <div className="min-h-[200px] max-h-[360px] overflow-auto overscroll-contain">
+      <table className="w-full min-w-[480px] border-separate border-spacing-0 text-left text-[11px]">
+        <thead className="text-muted-foreground"><tr><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">File Name</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Type</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Size</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Uploaded By</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Date</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5" /></tr></thead>
+        <tbody className="divide-y divide-border/60">
+          {files.map((file, index) => {
+            const name = file.FileName || file.FilePath?.split('/').pop() || 'Attachment';
+            const type = file.FileType || name.split('.').pop()?.toUpperCase() || 'File';
+            return <tr key={file.Id || file.FilePath || index}><td className="max-w-40 truncate px-1.5 py-2 font-medium" title={name}>{name}</td><td className="px-1.5 py-2">{type}</td><td className="whitespace-nowrap px-1.5 py-2">{formatFileSize(file.FileSize)}</td><td className="px-1.5 py-2">{file.CreatedBy || '—'}</td><td className="whitespace-nowrap px-1.5 py-2">{formatDate(file.CreatedAt)}</td><td className="px-1.5 py-2">{file.FilePath && <a href={file.FilePath} target="_blank" rel="noopener noreferrer" aria-label={`Open ${name}`} className="text-primary hover:underline"><ExternalLink className="size-3.5" /></a>}</td></tr>;
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ActivityList({ logs }) {
+  if (!logs.length) return <EmptyState>No activity logs found.</EmptyState>;
+  return (
+    <ol className="space-y-0.5">
+      {logs.map((log, index) => {
+        const imagePath = log.NewValue && /\.(avif|bmp|gif|heic|heif|jpe?g|png|svg|tiff?|webp)(\?.*)?$/i.test(log.NewValue) ? log.NewValue : '';
+        const type = String(log.LogType || '').toUpperCase();
+        const isDeletedAttachment = type === 'ATTACHMENT' && /delete/i.test(`${log.Comment || ''} ${log.FieldName || ''}`);
+        const presentation = type === 'COMMENT'
+          ? { Icon: MessageSquareText, color: 'bg-violet-500/10 text-violet-600' }
+          : type === 'FIELD_CHANGE'
+            ? { Icon: History, color: 'bg-amber-500/10 text-amber-600' }
+            : type === 'STATUS_CHANGE'
+              ? { Icon: Activity, color: 'bg-sky-500/10 text-sky-600' }
+              : type === 'ATTACHMENT'
+                ? isDeletedAttachment
+                  ? { Icon: Trash2, color: 'bg-destructive/10 text-destructive' }
+                  : { Icon: Paperclip, color: 'bg-indigo-500/10 text-indigo-600' }
+                : type === 'CREATE'
+                  ? { Icon: PlusCircle, color: 'bg-emerald-500/10 text-emerald-600' }
+                  : { Icon: ClipboardList, color: 'bg-muted text-muted-foreground' };
+        const LogIcon = presentation.Icon;
+        const heading = type === 'COMMENT'
+          ? 'Comment'
+          : type === 'CREATE'
+            ? 'Issue Created'
+            : log.FieldName || type.replace(/_/g, ' ') || 'Issue Activity';
+        return (
+          <li key={log.Id || `${log.CreatedAt}-${index}`} className="flex gap-2.5 border-b border-border/60 py-2 last:border-0">
+            <span className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full ${presentation.color}`}><LogIcon className="size-4" /></span>
+            <div className="min-w-0 flex-1">
+              <p className="break-words text-xs font-semibold">{heading}</p>
+              <p className="flex flex-wrap items-center gap-x-1 text-[11px] text-muted-foreground">
+                <span>{formatDateTime(log.CreatedAt)}</span>
+                {log.CreatedBy && <><span>·</span><UserRound className="size-3 shrink-0" /><span className="break-all">{log.CreatedBy}</span></>}
+              </p>
+              {log.Comment && <p className="mt-1 whitespace-pre-wrap break-words text-xs">{log.Comment}</p>}
+              {imagePath && <a href={imagePath} target="_blank" rel="noopener noreferrer" className="mt-1 block w-fit"><Image src={imagePath} alt="Activity attachment" width={72} height={48} unoptimized className="h-12 w-[72px] rounded border border-border object-cover" /></a>}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export default function IssueDetailsPage() {
+  return (
+    <Suspense fallback={<div className="flex min-h-[50vh] items-center justify-center text-xs text-muted-foreground"><Loader2 className="mr-2 size-4 animate-spin" />Loading issue…</div>}>
+      <IssueDetailsContent />
+    </Suspense>
+  );
+}
