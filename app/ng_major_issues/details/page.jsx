@@ -310,7 +310,7 @@ function IssueDetailsContent() {
         <div className="grid min-w-0 gap-2 xl:grid-cols-[minmax(0,1fr)_minmax(260px,0.42fr)]">
           <div className="min-w-0 space-y-2">
             <section className="grid min-w-0 gap-2 rounded-lg border border-border bg-card p-2 sm:grid-cols-[minmax(0,1fr)_minmax(220px,0.58fr)] sm:items-start">
-              <dl className="grid content-start gap-x-3 sm:grid-cols-2">
+              <dl className="grid content-start gap-x-3 pl-2 sm:grid-cols-2">
                 {fields.map(([label, value]) => <DetailField key={label} label={label} value={value} wide={label === 'Description'} scrollable={label === 'Description'} />)}
               </dl>
               <div className="relative flex min-h-36 items-center justify-center overflow-hidden rounded-md bg-muted sm:min-h-44">

@@ -109,6 +109,12 @@ export default async function handler(req, res) {
       ppcSubmittedAt: row.PpcSubmittedAt ?? row.ppcsubmittedat ?? null,
     });
   } catch (error) {
+    if (/issue number (already exists|is no longer current)/i.test(String(error?.message || ''))) {
+      return res.status(409).json({
+        error: 'This issue number is already used or no longer current. Refresh the form to generate a new number.',
+        code: 'ISSUE_NUMBER_EXISTS',
+      });
+    }
     console.error('Error saving issue:', error);
     return res.status(500).json({ error: 'Failed to save issue', details: error.message });
   }

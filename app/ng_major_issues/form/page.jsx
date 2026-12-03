@@ -507,6 +507,8 @@ function IssueFormContent() {
   const isPPC = currentRole === 'PPC';
 
   const [recordId, setRecordId] = useState(0);
+  const [issueNumberLoading, setIssueNumberLoading] = useState(false);
+  const [issueNumberError, setIssueNumberError] = useState('');
   const [ppcSubmittedAt, setPpcSubmittedAt] = useState('');
   const [metaStats, setMetaStats] = useState({
     CreatedBy: '',
@@ -815,6 +817,50 @@ function IssueFormContent() {
     };
   }, [idParam, issueNumberParam, returnToPath, router]);
 
+  useEffect(() => {
+    if (isEditMode || isAccessLoading || !hasAccess) return;
+
+    let cancelled = false;
+
+    async function loadNextIssueNumber() {
+      try {
+        const response = await fetch('/api/issues/next-number');
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result?.error || 'Failed to generate issue number.');
+        }
+        if (!result?.issueNumber || !result?.dateRaised || !Number.isSafeInteger(Number(result.sNo))) {
+          throw new Error('Issue number service returned invalid data.');
+        }
+        if (cancelled) return;
+
+        setSec1((current) => ({
+          ...current,
+          IssueNumber: String(result.issueNumber),
+          DateRaised: String(result.dateRaised),
+        }));
+        setMetaStats((current) => ({ ...current, SNo: Number(result.sNo) }));
+      } catch (error) {
+        if (!cancelled) {
+          setIssueNumberError(error.message || 'Failed to generate issue number.');
+          toast.error(error.message || 'Failed to generate issue number.');
+        }
+      } finally {
+        if (!cancelled) setIssueNumberLoading(false);
+      }
+    }
+
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      setIssueNumberLoading(true);
+      setIssueNumberError('');
+      loadNextIssueNumber();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasAccess, isAccessLoading, isEditMode]);
+
   const currentIssueNumber = sec1.IssueNumber;
 
   const fetchHandlerStatuses = useMemo(() => {
@@ -872,7 +918,7 @@ function IssueFormContent() {
   }, []);
 
   useEffect(() => {
-    if (!currentIssueNumber && !recordId) return;
+    if (!recordId) return;
     let cancelled = false;
 
     Promise.resolve().then(() => {
@@ -1417,7 +1463,9 @@ function IssueFormContent() {
               }
             : {
                 ...EMPTY_SECTION_1,
-                ...getCurrentISTDateTime(),
+                IssueNumber: current.IssueNumber,
+                DateRaised: current.DateRaised,
+                TimeRaised: current.TimeRaised,
                 RaisedPersonId: raisedByEmployeeId,
                 RaisedPersonName: raisedByName,
               });
@@ -1433,11 +1481,12 @@ function IssueFormContent() {
               id="IssueNumber"
               type="text"
               value={sec1.IssueNumber}
-              onChange={(e) => setSec1((p) => ({ ...p, IssueNumber: e.target.value }))}
-              placeholder="Auto-generated or enter Issue Number (e.g. 26112601)"
-              disabled={isEditMode || recordId > 0 || section1Disabled}
-              className={inputCls(isEditMode || recordId > 0 || section1Disabled)}
+              placeholder={issueNumberLoading ? 'Generating issue number...' : 'Generated automatically'}
+              disabled
+              aria-busy={issueNumberLoading}
+              className={inputCls(true)}
             />
+            {issueNumberError && <p role="alert" className="mt-1 text-[11px] text-destructive">{issueNumberError}</p>}
           </div>
 
           <div>
