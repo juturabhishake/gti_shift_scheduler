@@ -1581,7 +1581,7 @@ function IssueFormContent() {
               rows={5}
               placeholder="Describe the issue in detail..."
               className={cn(
-                'max-h-36 w-full overflow-y-auto rounded-xl border border-border/80 bg-card/60 p-2 text-xs shadow-sm backdrop-blur transition-all resize-none outline-none',
+                'max-h-36 w-full overflow-y-auto rounded-xl border border-border/80 bg-card/60 p-2 text-xs shadow-sm backdrop-blur transition-all outline-none',
                 'text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20',
                 adminOnlyFieldsDisabled ? 'cursor-not-allowed opacity-50 bg-muted/40' : 'cursor-text'
               )}
