@@ -1390,6 +1390,16 @@ function IssueFormContent() {
       };
     });
 
+  const lockedResponsibleHeadIds = isAdmin
+    ? []
+    : Array.from(new Set([
+        ...originalResponsibleHeadIds,
+        ...String(sec1.ResponsibleSectionHeadId || '')
+          .split(',')
+          .map((employeeId) => employeeId.trim())
+          .filter(Boolean),
+      ]));
+
   const hasSavedRecord = Boolean(recordId > 0 && sec1.IssueNumber);
 
   return (
@@ -1466,6 +1476,10 @@ function IssueFormContent() {
                 IssueNumber: current.IssueNumber,
                 DateRaised: current.DateRaised,
                 TimeRaised: current.TimeRaised,
+                ...(!isAdmin ? {
+                  ResponsibleSectionHeadId: current.ResponsibleSectionHeadId,
+                  ResponsibleSectionHeadName: current.ResponsibleSectionHeadName,
+                } : {}),
                 RaisedPersonId: raisedByEmployeeId,
                 RaisedPersonName: raisedByName,
               });
@@ -1618,7 +1632,7 @@ function IssueFormContent() {
             <MultiSelectCombobox
               options={userOptions}
               value={sec1.ResponsibleSectionHeadId}
-              lockedValues={recordId > 0 && !isAdmin ? originalResponsibleHeadIds : []}
+              lockedValues={lockedResponsibleHeadIds}
               onChange={(valStr, selectedObjs) => {
                 const names = selectedObjs.map((o) => o.Username || o.label || o.EmployeeId).join(', ');
                 setSec1((p) => ({
