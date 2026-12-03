@@ -63,7 +63,7 @@ export default function Combobox({
           ref={triggerRef}
           disabled={disabled}
           className={cn(
-            'flex h-10 w-full items-center justify-between rounded-lg border bg-card/80 px-3 py-2 text-sm text-left shadow-sm backdrop-blur transition-all',
+            'flex h-8 w-full items-center justify-between rounded-lg border bg-card/80 px-2.5 py-1 text-xs text-left shadow-sm backdrop-blur transition-all',
             'border-border text-foreground hover:border-primary/50',
             open && !disabled && 'border-primary ring-2 ring-primary/20',
             disabled ? 'cursor-not-allowed opacity-50 bg-muted/40 pointer-events-none select-none' : 'cursor-pointer',

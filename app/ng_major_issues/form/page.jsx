@@ -380,7 +380,7 @@ function FieldLabel({ htmlFor, required = true, children }) {
   return (
     <label
       htmlFor={htmlFor}
-      className="block text-xs font-semibold text-foreground/85 mb-1.5"
+      className="mb-1 block text-[11px] font-semibold text-foreground/85"
     >
       {children} {required && <span className="text-destructive">*</span>}
     </label>
@@ -389,7 +389,7 @@ function FieldLabel({ htmlFor, required = true, children }) {
 
 function inputCls(disabled) {
   return cn(
-    'h-10 w-full rounded-lg border border-border/80 bg-card/60 px-3.5 text-sm shadow-sm backdrop-blur transition-all',
+    'h-8 w-full rounded-lg border border-border/80 bg-card/60 px-2.5 text-xs shadow-sm backdrop-blur transition-all',
     'text-foreground placeholder:text-muted-foreground outline-none',
     'focus:border-primary focus:ring-2 focus:ring-primary/20',
     disabled ? 'cursor-not-allowed opacity-50 bg-muted/40' : 'cursor-text'
@@ -398,7 +398,7 @@ function inputCls(disabled) {
 
 function readOnlyCls() {
   return cn(
-    'h-10 w-full rounded-lg border border-border/50 bg-muted/30 px-3.5 text-sm',
+    'h-8 w-full rounded-lg border border-border/50 bg-muted/30 px-2.5 text-xs',
     'text-muted-foreground cursor-default select-all'
   );
 }
@@ -406,12 +406,12 @@ function readOnlyCls() {
 function SectionCard({ title, children, locked, lockReason, onSave, onReset, saveState, validationError }) {
   return (
     <div className={cn(
-      "rounded-2xl border bg-card/70 p-5 shadow-sm backdrop-blur-xl transition-all",
+      "rounded-2xl border bg-card/70 p-4 shadow-sm backdrop-blur-xl transition-all",
       locked ? "border-border/40 opacity-70" : "border-border/80 hover:border-border"
     )}>
-      <div className="flex items-center justify-between border-b border-border/60 pb-3 mb-5">
+      <div className="mb-4 flex items-center justify-between border-b border-border/60 pb-2">
         <div className="flex items-center gap-2.5">
-          <span className="text-base font-semibold tracking-tight text-foreground">{title}</span>
+          <span className="text-sm font-semibold tracking-tight text-foreground">{title}</span>
         </div>
         {locked && (
           <div className="flex items-center gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-md">
@@ -520,6 +520,7 @@ function IssueFormContent() {
     ...EMPTY_SECTION_1,
     ...getCurrentISTDateTime(),
   }));
+  const [originalResponsibleHeadIds, setOriginalResponsibleHeadIds] = useState([]);
   const [sec2, setSec2] = useState({ ...EMPTY_SECTION_2 });
   const [sec3, setSec3] = useState({ ...EMPTY_SECTION_3 });
 
@@ -753,6 +754,12 @@ function IssueFormContent() {
 
           setPpcSubmittedAt(record.PpcSubmittedAt ?? record.ppcsubmittedat ?? '');
           setRecordId(record.Id ?? 0);
+          setOriginalResponsibleHeadIds(
+            String(record.ResponsibleSectionHeadId || '')
+              .split(',')
+              .map((employeeId) => employeeId.trim())
+              .filter(Boolean)
+          );
           setMetaStats({
             CreatedBy: record.CreatedBy || '',
             CreatedAt: record.CreatedAt || '',
@@ -938,15 +945,17 @@ function IssueFormContent() {
       if (effectiveIssueNumber || effectiveId) {
         fetchLogs(effectiveIssueNumber, effectiveId);
       }
+      return true;
     } catch (err) {
       console.error('Save error:', err);
       setSaveState('error');
       toast.error(err.message ?? 'Failed to save.');
       setTimeout(() => setSaveState('idle'), 3000);
+      return false;
     }
   }
 
-  function handleSaveSection1() {
+  async function handleSaveSection1() {
     if (!isAdmin && isClosed) {
       toast.error('Record is closed');
       return;
@@ -955,8 +964,21 @@ function IssueFormContent() {
       toast.error('Only the Raised Person, PPC, assigned Responsible Section Head(s), or Admin can edit');
       return;
     }
+    const selectedHeadIds = String(sec1.ResponsibleSectionHeadId || '')
+      .split(',')
+      .map((employeeId) => employeeId.trim())
+      .filter(Boolean);
+    const allowedHeadIds = isAdmin || !recordId
+      ? selectedHeadIds
+      : [...originalResponsibleHeadIds, ...selectedHeadIds].filter(
+          (employeeId, index, ids) => ids.findIndex((id) => id.toUpperCase() === employeeId.toUpperCase()) === index
+        );
     const section1Payload = {
       ...sec1,
+      ResponsibleSectionHeadId: allowedHeadIds.join(', '),
+      ResponsibleSectionHeadName: allowedHeadIds
+        .map((employeeId) => allUsers.find((user) => String(user.EmployeeId) === employeeId)?.Username || employeeId)
+        .join(', '),
       RaisedPersonId: raisedPersonId,
       RaisedPersonName: raisedPersonName,
     };
@@ -987,7 +1009,10 @@ function IssueFormContent() {
 
     setValError1('');
     setSec1(section1Payload);
-    postIssueData(section1Payload, setSaveState1);
+    const saved = await postIssueData(section1Payload, setSaveState1);
+    if (saved && !isAdmin) {
+      setOriginalResponsibleHeadIds(allowedHeadIds);
+    }
   }
 
   function handleSavePPC() {
@@ -1322,11 +1347,11 @@ function IssueFormContent() {
   const hasSavedRecord = Boolean(recordId > 0 && sec1.IssueNumber);
 
   return (
-    <div className="flex-1 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-2 py-3 border-b border-border/60">
+    <div className="flex-1 space-y-4">
+      <div className="flex flex-col justify-between gap-3 border-b border-border/60 px-2 py-2 sm:flex-row sm:items-center">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">
+            <h1 className="text-xl font-bold tracking-tight text-foreground">
               {recordId ? `Issue #${sec1.IssueNumber || recordId}` : 'New Issue Tracking Record'}
             </h1>
             {isAdmin && (
@@ -1401,7 +1426,7 @@ function IssueFormContent() {
         saveState={saveState1}
         validationError={valError1}
       >
-        <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-4 gap-y-3 md:grid-cols-2">
           <div>
             <FieldLabel htmlFor="IssueNumber">Issue Number</FieldLabel>
             <input
@@ -1504,10 +1529,10 @@ function IssueFormContent() {
               value={sec1.Description}
               onChange={(e) => setSec1((p) => ({ ...p, Description: e.target.value }))}
               disabled={adminOnlyFieldsDisabled}
-              rows={3}
+              rows={5}
               placeholder="Describe the issue in detail..."
               className={cn(
-                'w-full rounded-xl border border-border/80 bg-card/60 p-3.5 text-sm shadow-sm backdrop-blur transition-all resize-y outline-none',
+                'max-h-36 w-full overflow-y-auto rounded-xl border border-border/80 bg-card/60 p-2 text-xs shadow-sm backdrop-blur transition-all resize-none outline-none',
                 'text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20',
                 adminOnlyFieldsDisabled ? 'cursor-not-allowed opacity-50 bg-muted/40' : 'cursor-text'
               )}
@@ -1544,6 +1569,7 @@ function IssueFormContent() {
             <MultiSelectCombobox
               options={userOptions}
               value={sec1.ResponsibleSectionHeadId}
+              lockedValues={recordId > 0 && !isAdmin ? originalResponsibleHeadIds : []}
               onChange={(valStr, selectedObjs) => {
                 const names = selectedObjs.map((o) => o.Username || o.label || o.EmployeeId).join(', ');
                 setSec1((p) => ({
@@ -1684,7 +1710,7 @@ function IssueFormContent() {
             saveState={saveState2}
             validationError={valError2}
           >
-            <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-3">
+            <div className="grid grid-cols-1 gap-x-4 gap-y-3 md:grid-cols-3">
               <div>
                 <FieldLabel htmlFor="PriorityCategory">Priority Category</FieldLabel>
                 <Combobox
@@ -1745,7 +1771,7 @@ function IssueFormContent() {
             saveState={saveState3}
             validationError={valError3}
           >
-            <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-x-4 gap-y-3 md:grid-cols-2">
               <div>
                 <FieldLabel htmlFor="HandlerGivenTarget">Handler Given Target</FieldLabel>
                 <input

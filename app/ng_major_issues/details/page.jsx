@@ -68,17 +68,21 @@ function formatFileSize(size) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function DetailField({ label, value, wide = false }) {
+function DetailField({ label, value, wide = false, scrollable = false }) {
   return (
     <div className={`min-w-0 border-b border-border/60 py-1.5 ${wide ? 'sm:col-span-2' : ''}`}>
       <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 whitespace-pre-wrap break-words text-[13px] text-foreground">{value || '—'}</dd>
+      <dd className={`mt-0.5 whitespace-pre-wrap break-words text-[13px] text-foreground ${scrollable ? 'max-h-48 overflow-y-auto overscroll-contain pr-1' : ''}`}>{value || '—'}</dd>
     </div>
   );
 }
 
 function EmptyState({ children }) {
   return <p className="px-3 py-6 text-center text-xs text-muted-foreground">{children}</p>;
+}
+
+function isCommentLog(log) {
+  return String(log.LogType || '').toUpperCase() === 'COMMENT';
 }
 
 function IssueDetailsContent() {
@@ -177,14 +181,15 @@ function IssueDetailsContent() {
   );
   const logCounts = useMemo(() => ({
     all: sortedLogs.length,
-    activity: sortedLogs.filter((log) => log.LogType !== 'COMMENT').length,
-    comments: sortedLogs.filter((log) => log.LogType === 'COMMENT').length,
+    activity: sortedLogs.filter((log) => !isCommentLog(log)).length,
+    comments: sortedLogs.filter(isCommentLog).length,
   }), [sortedLogs]);
+  const commentLogs = useMemo(() => sortedLogs.filter(isCommentLog), [sortedLogs]);
   const filteredLogs = useMemo(() => {
-    if (logFilter === 'comments') return sortedLogs.filter((log) => log.LogType === 'COMMENT');
-    if (logFilter === 'activity') return sortedLogs.filter((log) => log.LogType !== 'COMMENT');
+    if (logFilter === 'comments') return commentLogs;
+    if (logFilter === 'activity') return sortedLogs.filter((log) => !isCommentLog(log));
     return sortedLogs;
-  }, [logFilter, sortedLogs]);
+  }, [commentLogs, logFilter, sortedLogs]);
   const ppcSubmission = String(record?.SubmissionStatus || '').trim().toLowerCase();
   const ppcTaskStatus = String(record?.TaskCompletionStatusByPPC || '').trim().toLowerCase();
   const allHandlersClosed = assignments.length > 0 && assignments.every((handler) => String(handler.status).trim().toLowerCase() === 'closed');
@@ -252,8 +257,8 @@ function IssueDetailsContent() {
     ['Date Raised', formatDate(record.DateRaised)],
     ['Target Date', formatDate(record.ExpectedTargetDate)],
     ['Status', record.SubmissionStatus],
-    ['Description', record.Description],
     ['Effects On', record.EffectsOn],
+    ['Description', record.Description],
   ];
 
   return (
@@ -304,7 +309,10 @@ function IssueDetailsContent() {
       {activeTab === 'Overview' && (
         <div className="grid min-w-0 gap-2 xl:grid-cols-[minmax(0,1fr)_minmax(260px,0.42fr)]">
           <div className="min-w-0 space-y-2">
-            <section className="grid min-w-0 gap-2 rounded-lg border border-border bg-card p-2 sm:grid-cols-[minmax(150px,0.65fr)_minmax(0,1fr)]">
+            <section className="grid min-w-0 gap-2 rounded-lg border border-border bg-card p-2 sm:grid-cols-[minmax(0,1fr)_minmax(220px,0.58fr)] sm:items-start">
+              <dl className="grid content-start gap-x-3 sm:grid-cols-2">
+                {fields.map(([label, value]) => <DetailField key={label} label={label} value={value} wide={label === 'Description'} scrollable={label === 'Description'} />)}
+              </dl>
               <div className="relative flex min-h-36 items-center justify-center overflow-hidden rounded-md bg-muted sm:min-h-44">
                 {primaryImage ? (
                   <a href={primaryImage.FilePath} target="_blank" rel="noopener noreferrer" className="block h-full min-h-36 w-full rounded-md border border-border sm:min-h-44">
@@ -317,9 +325,6 @@ function IssueDetailsContent() {
                   </div>
                 )}
               </div>
-              <dl className="grid content-start gap-x-3 sm:grid-cols-2">
-                {fields.map(([label, value]) => <DetailField key={label} label={label} value={value} wide={label === 'Description'} />)}
-              </dl>
             </section>
 
             <ProgressTracker steps={progressSteps} rejected={ppcSubmission === 'rejected'} handlers={assignments} />
@@ -351,25 +356,25 @@ function IssueDetailsContent() {
             </section>
           </div>
 
-          <aside className="min-w-0 space-y-2">
-            <section className="rounded-lg border border-border bg-card p-2">
-              <h3 className="mb-1.5 flex items-center gap-1.5 text-sm font-semibold"><UserRound className="size-4 text-primary" />Assigned To ({assignments.length})</h3>
-              <AssignmentTable handlers={assignments} />
-            </section>
-            <section className="rounded-lg border border-border bg-card p-2">
-              <div className="mb-1.5 flex items-center justify-between">
-                <h3 className="flex items-center gap-1.5 text-sm font-semibold"><ClipboardList className="size-4 text-primary" />Activity / Tracking Log</h3>
-                <button type="button" onClick={() => setActiveTab('Activity')} className="text-xs font-semibold text-primary hover:underline">View all</button>
-              </div>
-              <div className="min-h-[180px] max-h-[360px] overflow-y-auto overscroll-contain pr-1 xl:min-h-[320px] xl:max-h-[480px]">
-                <ActivityList logs={sortedLogs} />
-              </div>
-            </section>
+          <aside className="flex min-w-0 flex-col gap-2 xl:min-h-0">
             <section className="grid grid-cols-2 gap-1.5 rounded-lg border border-border bg-card p-2">
               <SummaryItem label="Assignments" value={assignments.length} icon={Users} />
               <SummaryItem label="Activity Logs" value={logs.length} icon={Activity} />
               <SummaryItem label="Attachments" value={attachments.length} icon={Paperclip} />
               <SummaryItem label="Images" value={images.length} icon={ImageIcon} />
+            </section>
+            <section className="rounded-lg border border-border bg-card p-2">
+              <h3 className="mb-1.5 flex items-center gap-1.5 text-sm font-semibold"><UserRound className="size-4 text-primary" />Assigned To ({assignments.length})</h3>
+              <AssignmentTable handlers={assignments} />
+            </section>
+            <section className="flex min-h-[220px] flex-col rounded-lg border border-border bg-card p-2 xl:min-h-0 xl:flex-1">
+              <div className="mb-1.5 flex items-center justify-between">
+                <h3 className="flex items-center gap-1.5 text-sm font-semibold"><ClipboardList className="size-4 text-primary" />Activity / Tracking Log</h3>
+                <button type="button" onClick={() => setActiveTab('Activity')} className="text-xs font-semibold text-primary hover:underline">View all</button>
+              </div>
+              <div className="max-h-[360px] min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1 xl:max-h-none">
+                <ActivityList logs={commentLogs} />
+              </div>
             </section>
           </aside>
         </div>

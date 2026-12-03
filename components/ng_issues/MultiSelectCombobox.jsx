@@ -11,6 +11,7 @@ export default function MultiSelectCombobox({
   onChange,
   placeholder = 'Select options...',
   disabled = false,
+  lockedValues = [],
   className = '',
 }) {
   const [open, setOpen] = useState(false);
@@ -31,6 +32,7 @@ export default function MultiSelectCombobox({
     : typeof value === 'string' && value.trim()
     ? value.split(',').map((v) => v.trim()).filter(Boolean)
     : [];
+  const isLocked = (val) => lockedValues.some((lockedValue) => String(lockedValue) === String(val));
 
   const filtered = query.trim()
     ? options.filter((item) => {
@@ -45,6 +47,7 @@ export default function MultiSelectCombobox({
   function toggleValue(val) {
     let next;
     if (selectedValues.includes(val)) {
+      if (isLocked(val)) return;
       next = selectedValues.filter((v) => v !== val);
     } else {
       next = [...selectedValues, val];
@@ -59,6 +62,7 @@ export default function MultiSelectCombobox({
 
   function handleRemove(val, e) {
     e.stopPropagation();
+    if (isLocked(val)) return;
     const next = selectedValues.filter((v) => v !== val);
     const nextString = next.join(', ');
     const selectedObjs = options.filter((opt) => {
@@ -70,7 +74,12 @@ export default function MultiSelectCombobox({
 
   function handleClearAll(e) {
     e.stopPropagation();
-    onChange?.('', []);
+    const next = selectedValues.filter(isLocked);
+    const selectedObjs = options.filter((opt) => {
+      const v = typeof opt === 'object' ? opt.value || opt.EmployeeId : opt;
+      return next.includes(v);
+    });
+    onChange?.(next.join(', '), selectedObjs);
   }
 
   function getItemLabel(val) {
@@ -93,7 +102,7 @@ export default function MultiSelectCombobox({
           ref={triggerRef}
           disabled={disabled}
           className={cn(
-            'flex min-h-10 w-full items-center justify-between rounded-lg border bg-card/80 px-3 py-1.5 text-sm text-left shadow-sm backdrop-blur transition-all',
+            'flex min-h-8 w-full items-center justify-between rounded-lg border bg-card/80 px-2.5 py-1 text-xs text-left shadow-sm backdrop-blur transition-all',
             'border-border text-foreground hover:border-primary/50',
             open && !disabled && 'border-primary ring-2 ring-primary/20',
             disabled ? 'cursor-not-allowed opacity-50 bg-muted/40 pointer-events-none select-none' : 'cursor-pointer',
@@ -110,7 +119,7 @@ export default function MultiSelectCombobox({
                   className="inline-flex items-center gap-1 rounded-md bg-primary/10 border border-primary/20 px-2 py-0.5 text-xs font-medium text-primary shrink-0"
                 >
                   <span className="max-w-[140px] truncate">{getItemLabel(val)}</span>
-                  {!disabled && (
+                  {!disabled && !isLocked(val) && (
                     <span
                       role="button"
                       tabIndex={0}
@@ -126,7 +135,7 @@ export default function MultiSelectCombobox({
           </div>
 
           <div className="flex items-center gap-1 shrink-0 text-muted-foreground">
-            {selectedValues.length > 0 && !disabled && (
+            {selectedValues.some((val) => !isLocked(val)) && !disabled && (
               <span
                 role="button"
                 tabIndex={0}
@@ -171,13 +180,15 @@ export default function MultiSelectCombobox({
                   ? item.label || `${item.EmployeeId} - ${item.Username}`
                   : item;
               const isSelected = selectedValues.includes(itemVal);
+              const isLockedSelection = isSelected && isLocked(itemVal);
 
               return (
                 <div
                   key={itemVal ?? idx}
                   onClick={() => toggleValue(itemVal)}
                   className={cn(
-                    'flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium transition-colors select-none',
+                    'flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium transition-colors select-none',
+                    isLockedSelection ? 'cursor-not-allowed opacity-75' : 'cursor-pointer',
                     isSelected
                       ? 'bg-primary/15 text-primary font-semibold'
                       : 'text-foreground hover:bg-accent hover:text-accent-foreground'
