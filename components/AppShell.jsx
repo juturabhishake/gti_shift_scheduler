@@ -10,7 +10,16 @@ import { IssuesProvider } from "@/app/ng_major_issues/context/IssuesContext";
 
 export function AppShell({ children }) {
   const [collapsed, setCollapsed] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(false);
   const pathname = usePathname();
+
+  useEffect(() => {
+    const desktopQuery = window.matchMedia("(min-width: 768px)");
+    const updateViewport = () => setIsDesktop(desktopQuery.matches);
+    updateViewport();
+    desktopQuery.addEventListener("change", updateViewport);
+    return () => desktopQuery.removeEventListener("change", updateViewport);
+  }, []);
 
   useEffect(() => {
     if (pathname === "/") return;
@@ -56,7 +65,11 @@ export function AppShell({ children }) {
         )}
       >
         <AppNavbar collapsed={collapsed} onToggleSidebar={() => setCollapsed((v) => !v)} />
-        <main key={pathname} className="animate-fade-up mt-[4.0rem] h-[calc(100dvh-4rem)] min-h-0 flex-none overflow-y-auto px-4 pb-4 pt-4 md:h-[calc(100dvh-5.25rem)] md:px-1 md:pb-5">
+        <main
+          key={pathname}
+          style={{ width: isDesktop ? `calc(100vw - ${collapsed ? "5.5rem" : "17.5rem"})` : "100%" }}
+          className="animate-fade-up mt-[4.0rem] h-[calc(100dvh-4rem)] min-h-0 min-w-0 flex-none overflow-y-auto px-4 pb-4 pt-4 md:h-[calc(100dvh-5.25rem)] md:px-1 md:pb-5"
+        >
           {children}
         </main>
       </div>

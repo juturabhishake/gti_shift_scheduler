@@ -1,0 +1,1185 @@
+'use client';
+
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { toast } from 'sonner';
+import {
+  Activity,
+  AlertTriangle,
+  ArrowRight,
+  ArrowLeft,
+  CalendarDays,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock3,
+  FileText,
+  History,
+  Info,
+  Loader2,
+  MessageSquare,
+  Paperclip,
+  Plus,
+  Save,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  User,
+  UserRound,
+  Users,
+  Wrench,
+  X,
+} from 'lucide-react';
+import { decryptId } from '@/lib/crypto';
+import { getStoredAuth } from '@/lib/auth';
+import { useAccessCheck } from '@/lib/useAccessCheck';
+import { useAdminAccessCheck } from '@/lib/checkAdmin';
+import { useIssues } from '@/app/ng_major_issues/context/IssuesContext';
+import Combobox from '@/components/ng_issues/Combobox';
+import MultiSelectCombobox from '@/components/ng_issues/MultiSelectCombobox';
+
+const TABS = [
+  { id: 'activity', label: 'Activity', icon: Activity },
+  { id: 'ppc', label: 'PPC Review', icon: ClipboardCheck },
+  { id: 'handler', label: 'Handler', icon: Wrench },
+  { id: 'attachments', label: 'Attachments', icon: Paperclip },
+  { id: 'taskStatus', label: 'Task Status', icon: CheckCircle2 },
+  { id: 'stats', label: 'Stats', icon: Info },
+];
+
+const INPUT_CLASS =
+  'h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:cursor-not-allowed disabled:bg-muted/50 disabled:text-muted-foreground';
+
+function dateValue(value) {
+  return value ? String(value).split('T')[0] : '';
+}
+
+function timeValue(value) {
+  if (!value) return '';
+  const text = String(value).trim();
+  if (text.includes('T')) return text.split('T')[1].slice(0, 5);
+  const match = text.match(/^(\d{1,2}):(\d{2})/);
+  return match ? `${match[1].padStart(2, '0')}:${match[2]}` : text.slice(0, 5);
+}
+
+function dateLabel(value) {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? String(value).split('T')[0] : parsed.toLocaleDateString();
+}
+
+function dateTimeLabel(value) {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleString();
+}
+
+function periodBetween(start, end) {
+  if (!start || !end) return '';
+  const difference = Math.round((new Date(end) - new Date(start)) / 86400000);
+  return Number.isFinite(difference) ? `${difference} days` : '';
+}
+
+function Field({ label, children, wide = false, hint }) {
+  return (
+    <div className={`min-w-0 ${wide ? '@xs:col-span-2 @2xl:col-span-3' : ''}`}>
+      <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+        {label}
+      </label>
+      {children}
+      {hint && <p className="mt-1 text-[10px] text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
+function ReadValue({ value, multiline = false }) {
+  return (
+    <div className={`min-h-9 rounded-lg border border-border/70 bg-muted/30 px-2.5 py-2 text-xs text-foreground ${multiline ? 'max-h-28 overflow-y-auto whitespace-pre-wrap break-words' : 'break-words'}`}>
+      {value || '—'}
+    </div>
+  );
+}
+
+function StatCard({ icon: Icon, label, value }) {
+  return (
+    <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-background/80 p-2.5">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+        <Icon className="size-4" />
+      </span>
+      <span className="min-w-0">
+        <span className="block text-[10px] text-muted-foreground">{label}</span>
+        <span className="block truncate text-xs font-semibold text-foreground">{value}</span>
+      </span>
+    </div>
+  );
+}
+
+const AUDIT_FIELD_LOCATIONS = {
+  Id: ['Stats', 'Record Metadata & Audit Details'],
+  SNo: ['Stats', 'Record Metadata & Audit Details'],
+  'Issue Number': ['Main Form', 'Issue Details'],
+  'Date Raised': ['Main Form', 'Issue Details'],
+  'Time Raised': ['Main Form', 'Issue Details'],
+  'Raised Section': ['Main Form', 'Issue Details'],
+  'Sub Section': ['Main Form', 'Issue Details'],
+  'Raised Person ID': ['Main Form', 'Issue Details'],
+  'Raised Person Name': ['Main Form', 'Issue Details'],
+  'Type Of Request': ['Main Form', 'Issue Details'],
+  Description: ['Main Form', 'Issue Details'],
+  'Effects On': ['Main Form', 'Issue Details'],
+  'Responsible Section': ['Main Form', 'Issue Details'],
+  'First Level Informed ID': ['Main Form', 'Issue Details'],
+  'First Level Informed Name': ['Main Form', 'Issue Details'],
+  'Responsible Section Head ID': ['Main Form', 'Issue Details'],
+  'Responsible Section Head': ['Main Form', 'Issue Details'],
+  'Responsible Section Head Name': ['Main Form', 'Issue Details'],
+  'Priority Category': ['PPC', 'PPC Review & Target'],
+  'Expected Target Date': ['PPC', 'PPC Review & Target'],
+  'Submission Status': ['PPC', 'PPC Review & Target'],
+  'PPC Submitted At': ['PPC', 'PPC Review & Target'],
+  'Handler Target Date': ['Handler', 'Handler Execution Target & Actuals'],
+  'Handler Given Target': ['Handler', 'Handler Execution Target & Actuals'],
+  'Actual Completion Date': ['Handler', 'Handler Execution Target & Actuals'],
+  'Actual Task Completion Date': ['Handler', 'Handler Execution Target & Actuals'],
+  'Task Completion Period': ['Handler', 'Handler Execution Target & Actuals'],
+  'Handler Completion Status': ['Task Status', 'Task Completion Status — By Handler'],
+  'Task Status By Handler': ['Task Status', 'Task Completion Status — By Handler'],
+  'PPC Completion Status': ['Task Status', 'Task Completion Status — By PPC'],
+  'Task Status By PPC': ['Task Status', 'Task Completion Status — By PPC'],
+  'Created By': ['Stats', 'Record Metadata & Audit Details'],
+  'Created At': ['Stats', 'Record Metadata & Audit Details'],
+  'Updated By': ['Stats', 'Record Metadata & Audit Details'],
+  'Updated At': ['Stats', 'Record Metadata & Audit Details'],
+};
+
+function getAuditFieldLocation(field) {
+  return AUDIT_FIELD_LOCATIONS[field] || ['Logs & Notes', 'Other'];
+}
+
+function parseCreateLogComment(comment) {
+  const knownFields = new Set(Object.keys(AUDIT_FIELD_LOCATIONS));
+  const fields = [];
+  let message = '';
+  let currentField = '';
+  let currentValue = [];
+  const flushField = () => {
+    if (!currentField) return;
+    fields.push({ field: currentField, value: currentValue.join('\n').trim() });
+    currentField = '';
+    currentValue = [];
+  };
+
+  String(comment || '').split(/\r?\n/).forEach((line) => {
+    if (currentField) {
+      if (line.endsWith('"')) {
+        currentValue.push(line.slice(0, -1));
+        flushField();
+      } else {
+        currentValue.push(line);
+      }
+      return;
+    }
+
+    const match = line.match(/^([^:]+):\s*"(.*)$/);
+    const field = match?.[1]?.trim();
+    if (match && knownFields.has(field)) {
+      currentField = field;
+      const value = match[2];
+      const complete = value.endsWith('"');
+      currentValue = [complete ? value.slice(0, -1) : value];
+      if (complete) flushField();
+    } else if (!message && line.trim()) {
+      message = line.trim();
+    }
+  });
+  flushField();
+  return { message, fields };
+}
+
+function parseLogUser(rawTag) {
+  const value = String(rawTag || '').trim();
+  if (!value || value.toLowerCase() === 'system') {
+    return { employeeId: '', name: 'System', isSystem: true };
+  }
+  const [employeeId, ...nameParts] = value.split('|').map((part) => part.trim());
+  return {
+    employeeId,
+    name: nameParts.join(' | ') || employeeId,
+    isSystem: false,
+  };
+}
+
+function parseLegacyChangeLine(line) {
+  const text = String(line || '').trim();
+  const fromTo = text.match(/^(.*?):\s*From\s*["']?(.*?)["']?\s+To\s*["']?(.*?)["']?$/i);
+  if (fromTo) {
+    return { field: fromTo[1].trim(), oldVal: fromTo[2] || '(empty)', newVal: fromTo[3] || '(empty)' };
+  }
+  const changed = text.match(/^Changed\s+(.*?)\s+from\s*["']?(.*?)["']?\s+to\s*["']?(.*?)["']?$/i);
+  if (changed) {
+    return { field: changed[1].trim(), oldVal: changed[2] || '(empty)', newVal: changed[3] || '(empty)' };
+  }
+  const handler = text.match(/^(.*?)\s+updated status from\s*["']?(.*?)["']?\s+to\s*["']?(.*?)["']?$/i);
+  if (handler) {
+    return { field: `Handler Status (${handler[1].trim()})`, oldVal: handler[2] || '(empty)', newVal: handler[3] || '(empty)' };
+  }
+  const initialHandler = text.match(/^(.*?)\s+set initial status to\s*["']?(.*?)["']?$/i);
+  if (initialHandler) {
+    return { field: `Handler Status (${initialHandler[1].trim()})`, oldVal: '(empty)', newVal: initialHandler[2] || '(empty)' };
+  }
+  return null;
+}
+
+function parseLogChanges(log) {
+  const logType = String(log.LogType || '').toUpperCase();
+  if (logType === 'COMMENT') return [];
+  if (['FIELD_CHANGE', 'STATUS_CHANGE'].includes(logType) && log.FieldName && (log.OldValue != null || log.NewValue != null)) {
+    return [{
+      field: log.FieldName,
+      oldVal: log.OldValue || '(empty)',
+      newVal: log.NewValue || '(empty)',
+    }];
+  }
+  if (logType !== 'FIELD_CHANGE') return [];
+
+  const knownFields = Object.keys(AUDIT_FIELD_LOCATIONS);
+  const entries = [];
+  let currentField = '';
+  let currentLines = [];
+  const flush = () => {
+    if (!currentField) return;
+    const text = currentLines.join('\n');
+    const marker = `${currentField}: From "`;
+    const valueStart = text.indexOf(marker) + marker.length;
+    const separatorIndex = text.indexOf('" To "', valueStart);
+    if (separatorIndex >= marker.length) {
+      const oldVal = text.slice(valueStart, separatorIndex);
+      const newVal = text.slice(separatorIndex + 6).replace(/"\s*$/, '').trim();
+      entries.push({ field: currentField, oldVal: oldVal || '(empty)', newVal: newVal || '(empty)' });
+    } else {
+      currentLines.filter((line) => line.trim()).forEach((line) => entries.push({ text: line.trim() }));
+    }
+    currentField = '';
+    currentLines = [];
+  };
+
+  String(log.Comment || '').split(/\r?\n/).forEach((line) => {
+    const field = knownFields.find((name) => line.startsWith(`${name}: From "`));
+    if (field) {
+      flush();
+      currentField = field;
+      currentLines = [line];
+    } else if (currentField) {
+      currentLines.push(line);
+    } else if (line.trim()) {
+      entries.push(parseLegacyChangeLine(line) || { text: line.trim() });
+    }
+  });
+  flush();
+
+  if (!entries.some((entry) => entry.field) && log.FieldName) {
+    const fallback = String(log.Comment || '').match(/^(.*?):\s*From\s*["']?(.*?)["']?\s+To\s*["']?(.*?)["']?$/i);
+    if (fallback) {
+      return [{ field: fallback[1].trim(), oldVal: fallback[2] || '(empty)', newVal: fallback[3] || '(empty)' }];
+    }
+  }
+  return entries.filter((entry) => entry.field || entry.text);
+}
+
+function EditIssueDetailsContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const encryptedId = searchParams.get('id') || '';
+  const id = encryptedId ? decryptId(encryptedId) : null;
+  const from = searchParams.get('from') === 'history' ? 'history' : 'view';
+  const returnPath = from === 'history' ? '/ng_major_issues/history' : '/ng_major_issues/view';
+  const { isLoading: isAccessLoading, hasAccess } = useAccessCheck(2034);
+  const { isLoading: isAdminLoading, hasAccess: isAdmin } = useAdminAccessCheck(2034);
+  const { currentUser, allUsers, dropdowns } = useIssues();
+  const storedAuth = typeof window !== 'undefined' ? getStoredAuth() : null;
+  const currentEmpId = String(currentUser?.EmployeeId || storedAuth?.employeeId || '');
+  const currentRole = String(currentUser?.role || currentUser?.Position || storedAuth?.role || '').trim().toUpperCase();
+  const isPPC = currentRole === 'PPC';
+  const userOptions = useMemo(
+    () => allUsers.map((user) => ({
+      EmployeeId: String(user.EmployeeId),
+      Username: user.Username || user.FullName || String(user.EmployeeId),
+      label: `${user.EmployeeId} - ${user.Username || user.FullName || ''}`,
+      value: String(user.EmployeeId),
+    })),
+    [allUsers]
+  );
+
+  const [issue, setIssue] = useState({});
+  const [originalHeadIds, setOriginalHeadIds] = useState([]);
+  const [attachments, setAttachments] = useState([]);
+  const [logs, setLogs] = useState([]);
+  const [handlers, setHandlers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [activeTab, setActiveTab] = useState('activity');
+  const [detailsWidth, setDetailsWidth] = useState(35);
+  const [isResizing, setIsResizing] = useState(false);
+  const [saving, setSaving] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+  const [comment, setComment] = useState('');
+  const [commentFiles, setCommentFiles] = useState([]);
+  const [commentLogId, setCommentLogId] = useState(null);
+  const [postingComment, setPostingComment] = useState(false);
+  const [logFilter, setLogFilter] = useState('comments');
+  const layoutRef = useRef(null);
+  const commentFileRef = useRef(null);
+  const attachmentFileRef = useRef(null);
+
+  useEffect(() => {
+    if (isAccessLoading || !hasAccess) return;
+    if (!id || !/^[1-9]\d*$/.test(String(id))) {
+      router.replace(returnPath);
+      return;
+    }
+
+    let cancelled = false;
+    async function loadIssue() {
+      setLoading(true);
+      setError('');
+      try {
+        const query = `issueId=${encodeURIComponent(id)}`;
+        const [issueResponse, attachmentResponse, logResponse, handlerResponse] = await Promise.all([
+          fetch(`/api/issues/get?id=${encodeURIComponent(id)}`),
+          fetch(`/api/issues/attachments?${query}`),
+          fetch(`/api/issues/logs?${query}`),
+          fetch(`/api/issues/handler-status?${query}`),
+        ]);
+        if (!issueResponse.ok) throw new Error('Unable to load issue details.');
+        if (!attachmentResponse.ok || !logResponse.ok || !handlerResponse.ok) {
+          throw new Error('Unable to load attachments or issue history.');
+        }
+        const [issueData, attachmentData, logData, handlerData] = await Promise.all([
+          issueResponse.json(),
+          attachmentResponse.json(),
+          logResponse.json(),
+          handlerResponse.json(),
+        ]);
+        if (!issueData) throw new Error('The requested issue was not found.');
+        if (cancelled) return;
+        const normalized = {
+          ...issueData,
+          DateRaised: dateValue(issueData.DateRaised),
+          TimeRaised: timeValue(issueData.TimeRaised),
+          ExpectedTargetDate: dateValue(issueData.ExpectedTargetDate),
+          HandlerGivenTarget: dateValue(issueData.HandlerGivenTarget),
+          ActualTaskCompletionDate: dateValue(issueData.ActualTaskCompletionDate),
+        };
+        setIssue(normalized);
+        setOriginalHeadIds(String(normalized.ResponsibleSectionHeadId || '').split(',').map((value) => value.trim()).filter(Boolean));
+        setAttachments(Array.isArray(attachmentData) ? attachmentData : []);
+        setLogs(Array.isArray(logData) ? logData : []);
+        setHandlers(Array.isArray(handlerData) ? handlerData : []);
+      } catch (loadError) {
+        if (!cancelled) setError(loadError.message || 'Unable to load issue.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    loadIssue();
+    return () => {
+      cancelled = true;
+    };
+  }, [hasAccess, id, isAccessLoading, returnPath, router]);
+
+  useEffect(() => {
+    if (!isResizing) return undefined;
+    const handleMove = (event) => {
+      const bounds = layoutRef.current?.getBoundingClientRect();
+      if (!bounds || !bounds.width) return;
+      const nextWidth = ((bounds.right - event.clientX) / bounds.width) * 100;
+      setDetailsWidth(Math.max(25, Math.min(45, nextWidth)));
+    };
+    const handleUp = () => setIsResizing(false);
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    return () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+    };
+  }, [isResizing]);
+
+  const issueNumber = issue?.IssueNumber || '';
+  const assignedHeadIds = useMemo(
+    () => String(issue?.ResponsibleSectionHeadId || '').split(',').map((value) => value.trim()).filter(Boolean),
+    [issue?.ResponsibleSectionHeadId]
+  );
+  const isAssignedHead = Boolean(currentEmpId && assignedHeadIds.some((value) => value.toUpperCase() === currentEmpId.toUpperCase()));
+  const isRaisedPerson = Boolean(currentEmpId && String(issue?.RaisedPersonId || '').trim().toUpperCase() === currentEmpId.toUpperCase());
+  const issueDetailsComplete = Boolean(
+    issue?.IssueNumber && issue?.DateRaised && issue?.TimeRaised && issue?.RaisedSection && issue?.SubSection &&
+    issue?.RaisedPersonId && issue?.TypeOfRequest && issue?.Description && issue?.EffectsOn &&
+    issue?.ResponsibleSection && issue?.FirstLevelInformedId && issue?.ResponsibleSectionHeadId
+  );
+  const isPpcSubmitted = Boolean(
+    issueDetailsComplete && String(issue?.SubmissionStatus || '').trim().toLowerCase() === 'submitted'
+  );
+  const allHandlersClosed = assignedHeadIds.length > 0 && assignedHeadIds.every((employeeId) => {
+    const status = handlers.find((handler) => String(handler.HandlerEmpId || '').toUpperCase() === employeeId.toUpperCase())?.Status;
+    return String(status || '').toLowerCase() === 'closed';
+  });
+  const isClosed = String(issue?.TaskCompletionStatusByPPC || '').trim().toLowerCase() === 'closed' && allHandlersClosed;
+  const canEditDetails = Boolean(isAdmin || (!isClosed && (isRaisedPerson || isPPC || isAssignedHead)));
+  const canEditPpc = Boolean(isAdmin || (!isClosed && isPPC && issueDetailsComplete));
+  const canEditHandler = Boolean(isAdmin || (isPpcSubmitted && !isClosed && isAssignedHead));
+  const canEditPpcTaskStatus = Boolean(isAdmin || (isPpcSubmitted && !isClosed && isPPC));
+  const canUploadAttachments = Boolean(isAdmin || (isPpcSubmitted && !isClosed && (isPPC || isAssignedHead || isRaisedPerson)));
+  const canPostComment = Boolean(isAdmin || (isPpcSubmitted && !isClosed));
+  const ppcLockReason = isClosed
+    ? 'Issue is closed.'
+    : !issueDetailsComplete
+      ? 'Complete issue details before editing PPC review.'
+      : !isPPC
+        ? 'Only PPC or Admin can edit PPC review.'
+        : 'PPC review is not available.';
+  const ppcStatusLockReason = isAdmin
+    ? ''
+    : isClosed
+      ? 'Issue is closed. Changes are locked.'
+      : String(issue?.SubmissionStatus || '').trim().toLowerCase() === 'rejected'
+        ? 'PPC review was rejected.'
+        : String(issue?.SubmissionStatus || '').trim().toLowerCase() === 'solved'
+          ? 'PPC has already solved this issue.'
+          : !isPpcSubmitted
+            ? issueDetailsComplete ? 'PPC review must be submitted first.' : 'Issue details must be saved first.'
+            : '';
+  const handlerLockReason = ppcStatusLockReason || (!isAssignedHead ? 'Only assigned section heads or Admin can update handler work.' : '');
+  const taskStatusLockReason = ppcStatusLockReason || (!isPPC ? 'Only PPC or Admin can update PPC task status.' : '');
+  const attachmentLockReason = ppcStatusLockReason || 'You do not have permission to upload attachments.';
+  const lockedHeadIds = isAdmin ? [] : Array.from(new Set([...originalHeadIds, ...assignedHeadIds]));
+
+  const sortedLogs = useMemo(
+    () => [...logs].sort((a, b) => new Date(b.CreatedAt || 0) - new Date(a.CreatedAt || 0)),
+    [logs]
+  );
+  const groupedLogs = useMemo(() => {
+    const grouped = [];
+    sortedLogs.forEach((log) => {
+      const logType = String(log.LogType || '').toUpperCase();
+      const previous = grouped[grouped.length - 1];
+      const sameFieldChange = previous &&
+        logType === 'FIELD_CHANGE' &&
+        String(previous.LogType || '').toUpperCase() === 'FIELD_CHANGE' &&
+        previous.CreatedBy === log.CreatedBy &&
+        Math.abs(new Date(previous.CreatedAt).getTime() - new Date(log.CreatedAt).getTime()) < 5000;
+      if (sameFieldChange) {
+        previous.historyChanges.push(...parseLogChanges(log));
+        if (log.Comment) previous.Comment = [previous.Comment, log.Comment].filter(Boolean).join('\n');
+      } else {
+        grouped.push({
+          ...log,
+          historyChanges: parseLogChanges(log),
+          createSnapshot: logType === 'CREATE' ? parseCreateLogComment(log.Comment) : null,
+        });
+      }
+    });
+    return grouped;
+  }, [sortedLogs]);
+  const shownLogs = useMemo(
+    () => logFilter === 'all' ? groupedLogs : logFilter === 'comments'
+      ? groupedLogs.filter((log) => String(log.LogType).toUpperCase() === 'COMMENT')
+      : groupedLogs.filter((log) => String(log.LogType).toUpperCase() !== 'COMMENT'),
+    [groupedLogs, logFilter]
+  );
+  const formAttachments = useMemo(
+    () => attachments.filter((item) => String(item.Tab || '').toUpperCase() === 'FORM'),
+    [attachments]
+  );
+  const headName = (employeeId) => {
+    const user = allUsers.find((item) => String(item.EmployeeId).toUpperCase() === String(employeeId).toUpperCase());
+    return user?.Username || user?.FullName || employeeId;
+  };
+  const getUserTag = () => currentEmpId
+    ? `${currentEmpId} | ${currentUser?.Username || storedAuth?.fullName || currentEmpId}`
+    : 'System';
+
+  function updateIssue(field, value) {
+    setIssue((current) => ({ ...current, [field]: value }));
+  }
+
+  async function refreshHistory() {
+    if (!issue?.Id) return;
+    const query = `issueId=${encodeURIComponent(issue.Id)}`;
+    const [logResponse, attachmentResponse, handlerResponse] = await Promise.all([
+      fetch(`/api/issues/logs?${query}`),
+      fetch(`/api/issues/attachments?${query}`),
+      fetch(`/api/issues/handler-status?${query}`),
+    ]);
+    if (!logResponse.ok || !attachmentResponse.ok || !handlerResponse.ok) {
+      throw new Error('Unable to refresh issue history.');
+    }
+    const [nextLogs, nextAttachments, nextHandlers] = await Promise.all([
+      logResponse.json(),
+      attachmentResponse.json(),
+      handlerResponse.json(),
+    ]);
+    setLogs(Array.isArray(nextLogs) ? nextLogs : []);
+    setAttachments(Array.isArray(nextAttachments) ? nextAttachments : []);
+    setHandlers(Array.isArray(nextHandlers) ? nextHandlers : []);
+  }
+
+  async function saveFields(key, payload, successMessage, fieldsRequired = []) {
+    if (saving) return;
+    const missing = fieldsRequired.filter((field) => !String(payload[field] ?? '').trim());
+    if (missing.length) {
+      toast.error(`Please complete: ${missing.join(', ')}`);
+      return;
+    }
+    setSaving(key);
+    try {
+      const response = await fetch('/api/issues/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...issue, ...payload, Id: issue.Id, UserTag: getUserTag() }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Unable to save issue changes.');
+      setIssue((current) => ({ ...current, ...payload }));
+      toast.success(successMessage);
+      try {
+        await refreshHistory();
+      } catch (refreshError) {
+        console.error('Issue saved but history refresh failed:', refreshError);
+        toast.error('Issue saved, but history could not be refreshed.');
+      }
+      return true;
+    } catch (saveError) {
+      toast.error(saveError.message || 'Unable to save changes.');
+      return false;
+    } finally {
+      setSaving('');
+    }
+  }
+
+  async function saveIssueDetails() {
+    if (!canEditDetails) {
+      toast.error('You do not have permission to edit issue details.');
+      return;
+    }
+    const selectedIds = String(issue.ResponsibleSectionHeadId || '').split(',').map((value) => value.trim()).filter(Boolean);
+    const allowedIds = isAdmin
+      ? selectedIds
+      : [...originalHeadIds, ...selectedIds].filter((value, index, values) => values.findIndex((item) => item.toUpperCase() === value.toUpperCase()) === index);
+    const selectedNames = allowedIds.map(headName).join(', ');
+    const saved = await saveFields(
+      'details',
+      {
+        ...issue,
+        ResponsibleSectionHeadId: allowedIds.join(', '),
+        ResponsibleSectionHeadName: selectedNames,
+        DateRaised: dateValue(issue.DateRaised),
+        TimeRaised: timeValue(issue.TimeRaised),
+      },
+      'Issue details saved.',
+      ['IssueNumber', 'DateRaised', 'TimeRaised', 'RaisedSection', 'SubSection', 'RaisedPersonId', 'TypeOfRequest', 'Description', 'EffectsOn', 'ResponsibleSection', 'FirstLevelInformedId', 'ResponsibleSectionHeadId']
+    );
+    if (saved && !isAdmin) setOriginalHeadIds((current) => Array.from(new Set([...current, ...allowedIds])));
+  }
+
+  async function uploadFile(file, tab, externalId = null) {
+    const base64Data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error(`Unable to read ${file.name}.`));
+      reader.readAsDataURL(file);
+    });
+    const response = await fetch('/api/issues/attachments', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        issueId: issue.Id,
+        issueNumber,
+        fileName: file.name,
+        fileType: file.type,
+        fileSize: file.size,
+        base64Data,
+        userTag: getUserTag(),
+        tab,
+        externalId,
+      }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `Unable to upload ${file.name}.`);
+    return result;
+  }
+
+  function selectFiles(event, setter, multiple = false) {
+    const files = Array.from(event.currentTarget.files || []);
+    const valid = files.filter((file) => file.size > 0 && file.size <= 20 * 1024 * 1024);
+    if (valid.length !== files.length) toast.error('Each file must be between 1 byte and 20MB.');
+    if (valid.length) {
+      setter((current) => multiple
+        ? [...current, ...valid.filter((file) => !current.some((item) => item.name === file.name && item.size === file.size && item.lastModified === file.lastModified))]
+        : [valid[0]]);
+    }
+    event.currentTarget.value = '';
+  }
+
+  async function uploadAttachments(event) {
+    const files = Array.from(event.currentTarget.files || []);
+    event.currentTarget.value = '';
+    if (!files.length) return;
+    if (!canUploadAttachments) {
+      toast.error(attachmentLockReason);
+      return;
+    }
+    if (files.some((file) => !file.size || file.size > 20 * 1024 * 1024)) {
+      toast.error('Each file must be between 1 byte and 20MB.');
+      return;
+    }
+    setUploading(true);
+    try {
+      for (const file of files) await uploadFile(file, 'ATTACHMENT');
+      await refreshHistory();
+      toast.success('Attachments uploaded.');
+    } catch (uploadError) {
+      toast.error(uploadError.message || 'Unable to upload attachments.');
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function deleteAttachment(attachment) {
+    if (!canUploadAttachments || !window.confirm(`Delete "${attachment.FileName}"?`)) return;
+    setDeletingId(attachment.Id);
+    try {
+      const response = await fetch('/api/issues/attachments', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ attachmentId: attachment.Id, issueId: issue.Id, issueNumber, userTag: getUserTag() }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Unable to delete attachment.');
+      await refreshHistory();
+      toast.success('Attachment deleted.');
+    } catch (deleteError) {
+      toast.error(deleteError.message || 'Unable to delete attachment.');
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  async function postComment() {
+    if (!canPostComment || (!comment.trim() && commentFiles.length === 0)) return;
+    setPostingComment(true);
+    try {
+      let logId = commentLogId;
+      if (!logId) {
+        const response = await fetch('/api/issues/logs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            issueId: issue.Id,
+            issueNumber,
+            logType: 'COMMENT',
+            comment: comment.trim() || 'Attachments',
+            userTag: getUserTag(),
+          }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || 'Unable to post comment.');
+        logId = Number(result.logId);
+        if (!Number.isSafeInteger(logId) || logId < 1) throw new Error('Comment saved without a log ID.');
+        setCommentLogId(logId);
+      }
+      for (const file of commentFiles) {
+        await uploadFile(file, 'LOGS', logId);
+        setCommentFiles((current) => current.filter((pending) => pending !== file));
+      }
+      setComment('');
+      setCommentLogId(null);
+      await refreshHistory();
+      toast.success('Comment posted.');
+    } catch (postError) {
+      toast.error(postError.message || 'Unable to post comment.');
+    } finally {
+      setPostingComment(false);
+    }
+  }
+
+  async function saveHandlerStatus(handler, status) {
+    if (!isAdmin && (!isPpcSubmitted || isClosed || String(handler.HandlerEmpId).toUpperCase() !== currentEmpId.toUpperCase())) {
+      toast.error('Only the assigned section head or Admin can update this status.');
+      return;
+    }
+    try {
+      const response = await fetch('/api/issues/handler-status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          issueId: issue.Id,
+          issueNumber,
+          handlerEmpId: handler.HandlerEmpId,
+          handlerName: handler.HandlerName || headName(handler.HandlerEmpId),
+          status,
+          userTag: getUserTag(),
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Unable to update handler status.');
+      await refreshHistory();
+      toast.success('Handler status updated.');
+    } catch (statusError) {
+      toast.error(statusError.message || 'Unable to update handler status.');
+    }
+  }
+
+  const handleLabels = ['Open', 'In Progress', 'Closed', 'Terminated'];
+  const detailsPanel = (
+    <section className="min-w-0 overflow-hidden rounded-xl border border-border bg-card shadow-sm lg:col-start-3 lg:row-start-1 lg:flex lg:h-full lg:min-h-0 lg:flex-col">
+      <div className="flex items-center justify-between gap-2 border-b border-border/70 px-3 py-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <FileText className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold">Issue Details</h2>
+            <p className="truncate text-[10px] text-muted-foreground">{issueNumber}</p>
+          </div>
+        </div>
+        {canEditDetails && (
+          <button type="button" onClick={saveIssueDetails} disabled={Boolean(saving) || uploading} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-2.5 text-[11px] font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
+            {saving === 'details' ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
+            Save
+          </button>
+        )}
+      </div>
+      <div className="@container min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+        <div className="grid grid-cols-2 gap-2">
+          <StatCard icon={ShieldCheck} label="Status" value={isClosed ? 'Closed' : issue.SubmissionStatus || 'Open'} />
+          <StatCard icon={CalendarDays} label="Target date" value={dateLabel(issue.ExpectedTargetDate)} />
+        </div>
+        {!canEditDetails && !isAdmin && (
+          <div className="flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-2 text-[10px] text-amber-800 dark:text-amber-200">
+            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+            <span>{isClosed ? 'Issue is closed. Details are read-only.' : 'You can view these details, but do not have edit access.'}</span>
+          </div>
+        )}
+        {isAdmin && (
+          <p className="rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-2 text-[10px] font-medium text-primary">
+            Admin access · full issue detail editing
+          </p>
+        )}
+        <div className="grid grid-cols-1 gap-2.5 @xs:grid-cols-2 @2xl:grid-cols-3">
+          <Field label="Issue Number">
+            <ReadValue value={issue.IssueNumber} />
+          </Field>
+          <Field label="Date Raised">
+            <ReadValue value={dateLabel(issue.DateRaised)} />
+          </Field>
+          <Field label="Raised Time">
+            <ReadValue value={timeValue(issue.TimeRaised)} />
+          </Field>
+          <Field label="Raised Section">
+            {isAdmin ? <Combobox options={dropdowns.RaisedSection || []} value={issue.RaisedSection || ''} onChange={(value) => updateIssue('RaisedSection', value)} /> : <ReadValue value={issue.RaisedSection} />}
+          </Field>
+          <Field label="Sub Section">
+            {isAdmin ? <Combobox options={dropdowns.SubSection || []} value={issue.SubSection || ''} onChange={(value) => updateIssue('SubSection', value)} /> : <ReadValue value={issue.SubSection} />}
+          </Field>
+          <Field label="Raised Person">
+            <ReadValue value={issue.RaisedPersonName ? `${issue.RaisedPersonName} (${issue.RaisedPersonId || ''})` : issue.RaisedPersonId} />
+          </Field>
+          <Field label="Type of Request">
+            {isAdmin ? <Combobox options={dropdowns.TypeOfRequest || []} value={issue.TypeOfRequest || ''} onChange={(value) => updateIssue('TypeOfRequest', value)} /> : <ReadValue value={issue.TypeOfRequest} />}
+          </Field>
+          <Field label="Effects On">
+            {isAdmin ? <Combobox options={dropdowns.EffectsOn || []} value={issue.EffectsOn || ''} onChange={(value) => updateIssue('EffectsOn', value)} /> : <ReadValue value={issue.EffectsOn} />}
+          </Field>
+          <Field label="Description" wide>
+            {isAdmin
+              ? <textarea value={issue.Description || ''} onChange={(event) => updateIssue('Description', event.target.value)} rows={4} className={`${INPUT_CLASS} h-auto max-h-36 min-h-20 resize-y overflow-y-auto py-2`} />
+              : <ReadValue value={issue.Description} multiline />}
+          </Field>
+          <Field label="Responsible Section">
+            {isAdmin ? <Combobox options={dropdowns.ResponsibleSection || []} value={issue.ResponsibleSection || ''} onChange={(value) => updateIssue('ResponsibleSection', value)} /> : <ReadValue value={issue.ResponsibleSection} />}
+          </Field>
+          <Field label="First Level Contact">
+            {isAdmin
+              ? <Combobox options={userOptions} value={String(issue.FirstLevelInformedId || '')} onChange={(value) => {
+                const user = allUsers.find((item) => String(item.EmployeeId) === value);
+                setIssue((current) => ({ ...current, FirstLevelInformedId: value, FirstLevelInformedName: user?.Username || user?.FullName || '' }));
+              }} placeholder="Select contact" />
+              : <ReadValue value={issue.FirstLevelInformedName ? `${issue.FirstLevelInformedName} (${issue.FirstLevelInformedId || ''})` : issue.FirstLevelInformedId} />}
+          </Field>
+          <Field label="Responsible Section Head" wide>
+            {canEditDetails ? (
+              <MultiSelectCombobox
+                options={userOptions}
+                value={issue.ResponsibleSectionHeadId || ''}
+                lockedValues={lockedHeadIds}
+                onChange={(value, selected) => {
+                  updateIssue('ResponsibleSectionHeadId', value);
+                  updateIssue('ResponsibleSectionHeadName', selected.map((user) => user.Username || user.label || user.EmployeeId).join(', '));
+                }}
+                placeholder="Select one or more section heads"
+              />
+            ) : (
+              <ReadValue value={String(issue.ResponsibleSectionHeadId || '').split(',').map((value) => headName(value.trim())).filter(Boolean).join(', ')} multiline />
+            )}
+          </Field>
+        </div>
+        <div className="border-t border-border/70 pt-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold">Issue Detail Files ({formAttachments.length})</span>
+          </div>
+          {formAttachments.length ? (
+            <ul className="space-y-1">
+              {formAttachments.map((file) => (
+                <li key={file.Id} className="flex min-w-0 items-center gap-2 rounded-md bg-muted/30 px-2 py-1.5 text-[10px]">
+                  <Paperclip className="size-3 shrink-0 text-primary" />
+                  <a href={file.FilePath} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate hover:underline">{file.FileName}</a>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-[10px] text-muted-foreground">No issue detail files uploaded.</p>}
+        </div>
+      </div>
+    </section>
+  );
+
+  if (isAccessLoading || isAdminLoading || loading) {
+    return <div className="flex min-h-[50vh] items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin text-primary" />Loading edit workspace…</div>;
+  }
+  if (!hasAccess) return null;
+  if (error || !issue.Id) {
+    return (
+      <main className="mx-auto mt-8 max-w-lg rounded-xl border border-border bg-card p-5 text-center">
+        <AlertTriangle className="mx-auto mb-2 size-6 text-destructive" />
+        <h1 className="text-sm font-semibold">Could not open this issue</h1>
+        <p className="mt-1 text-xs text-muted-foreground">{error || 'Issue not found.'}</p>
+        <button type="button" onClick={() => router.push(returnPath)} className="mt-4 rounded-lg border border-border px-3 py-2 text-xs hover:bg-muted">Back to issues</button>
+      </main>
+    );
+  }
+
+  return (
+    <main className="mx-auto w-full min-w-0 space-y-3 p-2 sm:p-2">
+      <header className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <button type="button" onClick={() => router.push(returnPath)} aria-label="Back to issues" className="rounded-lg border border-border p-2 text-muted-foreground hover:bg-muted hover:text-foreground">
+            <ArrowLeft className="size-4" />
+          </button>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="truncate text-base font-bold tracking-tight">Issue {issueNumber}</h1>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${isClosed ? 'bg-emerald-500/10 text-emerald-600' : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'}`}>{isClosed ? 'Closed' : 'Open'}</span>
+              {isAdmin && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">Admin</span>}
+            </div>
+            <p className="truncate text-[11px] text-muted-foreground">{issue.Description || 'Issue edit workspace'}</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+          <span className="hidden items-center gap-1 sm:inline-flex"><CalendarDays className="size-3.5" />Raised {dateLabel(issue.DateRaised)}</span>
+          <span className="rounded-md border border-border px-2 py-1">ID #{issue.Id}</span>
+        </div>
+      </header>
+
+      <div
+        ref={layoutRef}
+        className="grid min-w-0 grid-cols-1 gap-3 lg:h-[calc(100dvh-12rem)] lg:min-h-[480px] lg:grid-cols-[minmax(0,var(--workspace-width))_8px_minmax(360px,var(--details-width))] lg:grid-rows-[minmax(0,1fr)] lg:items-stretch lg:gap-0"
+        style={{ '--workspace-width': `${100 - detailsWidth}fr`, '--details-width': `${detailsWidth}fr` }}
+      >
+        {detailsPanel}
+        <section className="min-w-0 overflow-hidden rounded-xl border border-border bg-card shadow-sm lg:col-start-1 lg:row-start-1 lg:flex lg:h-full lg:min-h-0 lg:flex-col">
+          <nav className="flex gap-1 overflow-x-auto border-b border-border/70 bg-muted/20 p-1.5" aria-label="Issue edit sections">
+            {TABS.map(({ id: tabId, label, icon: Icon }) => (
+              <button
+                key={tabId}
+                type="button"
+                onClick={() => setActiveTab(tabId)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-2 text-[11px] font-semibold transition-colors sm:px-3 ${activeTab === tabId ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-background hover:text-foreground'}`}
+              >
+                <Icon className="size-3.5" />
+                <span>{label}</span>
+                {tabId === 'attachments' && <span className="rounded-full bg-background/20 px-1.5 text-[9px]">{attachments.length}</span>}
+                {tabId === 'activity' && <span className="rounded-full bg-background/20 px-1.5 text-[9px]">{logs.length}</span>}
+              </button>
+            ))}
+          </nav>
+          <div className="@container min-h-0 flex-1 space-y-3 overflow-y-auto p-3 sm:p-4">
+            {activeTab === 'activity' && (
+              <section className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold">Activity & Conversation</h2>
+                    <p className="text-[10px] text-muted-foreground">Comments, issue creation, and field changes appear in the history.</p>
+                  </div>
+                  <div className="flex rounded-lg border border-border bg-background p-0.5">
+                    {[['comments', 'Comments'], ['activity', 'Activity'], ['all', 'All']].map(([value, label]) => (
+                      <button key={value} type="button" onClick={() => setLogFilter(value)} className={`rounded-md px-2 py-1 text-[10px] font-semibold ${logFilter === value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}>{label}</button>
+                    ))}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-border bg-background/70 p-3">
+                    {!canPostComment && <p className="mb-2 flex items-center gap-1.5 text-[10px] text-amber-700 dark:text-amber-300"><AlertTriangle className="size-3.5" />{ppcStatusLockReason || 'Work notes are unavailable for this issue.'}</p>}
+                    <textarea value={comment} onChange={(event) => setComment(event.target.value)} disabled={!canPostComment || postingComment || Boolean(commentLogId)} rows={3} placeholder="Write a comment or attach files…" className="w-full resize-y rounded-lg border border-border bg-card p-2.5 text-xs outline-none focus:border-primary disabled:opacity-60" />
+                    <input ref={commentFileRef} type="file" multiple className="hidden" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.gif,.webp,.bmp" disabled={!canPostComment || postingComment} onChange={(event) => selectFiles(event, setCommentFiles, true)} />
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <button type="button" onClick={() => commentFileRef.current?.click()} disabled={!canPostComment || postingComment} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-2.5 text-[10px] font-semibold hover:bg-muted disabled:opacity-50"><Plus className="size-3.5" />Attach files</button>
+                      <button type="button" onClick={postComment} disabled={!canPostComment || postingComment || (!comment.trim() && !commentFiles.length)} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-[10px] font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">{postingComment ? <Loader2 className="size-3.5 animate-spin" /> : <MessageSquare className="size-3.5" />}Post comment</button>
+                    </div>
+                    {commentFiles.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {commentFiles.map((file) => <span key={`${file.name}-${file.lastModified}`} className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-muted/30 py-1 pl-2 pr-1 text-[10px]"><Paperclip className="size-3 shrink-0 text-primary" /><span className="max-w-40 truncate">{file.name}</span><button type="button" onClick={() => setCommentFiles((current) => current.filter((item) => item !== file))} disabled={postingComment} aria-label={`Remove ${file.name}`}><X className="size-3" /></button></span>)}
+                    </div>
+                    )}
+                  </div>
+                <div className="space-y-2">
+                  {shownLogs.length ? (
+                    <div className="relative max-h-[45dvh] space-y-3 overflow-y-auto overscroll-contain pl-6 pr-1 before:absolute before:bottom-3 before:left-2.5 before:top-3 before:w-0.5 before:bg-border/60 lg:max-h-none lg:overflow-visible lg:pr-0">
+                      {shownLogs.map((log) => {
+                        const logType = String(log.LogType || 'ACTIVITY').toUpperCase();
+                        const isComment = logType === 'COMMENT';
+                        const isFieldChange = logType === 'FIELD_CHANGE';
+                        const isStatusChange = logType === 'STATUS_CHANGE';
+                        const actor = parseLogUser(log.CreatedBy);
+                        const isCurrentUser = Boolean(currentEmpId && actor.employeeId && actor.employeeId.toUpperCase() === currentEmpId.toUpperCase());
+                        const linkedFiles = isComment
+                          ? attachments.filter((file) => String(file.Tab || '').toUpperCase() === 'LOGS' && Number(file.External_Id) === Number(log.Id))
+                          : [];
+                        const attachment = logType === 'ATTACHMENT'
+                          ? attachments.find((file) => file.FilePath === log.NewValue || file.FileName === log.FieldName)
+                          : null;
+                        const typeColor = isComment
+                          ? 'border-blue-500/20 bg-blue-500/10 text-blue-600 dark:text-blue-400'
+                          : isFieldChange
+                            ? 'border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                            : logType === 'ATTACHMENT'
+                              ? 'border-indigo-500/20 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400'
+                              : 'border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400';
+                        const MarkerIcon = isComment ? MessageSquare : actor.isSystem ? Activity : isFieldChange ? History : User;
+                        const changes = log.historyChanges || [];
+                        const createSnapshot = log.createSnapshot || { message: '', fields: [] };
+                        const createGroups = createSnapshot.fields.reduce((groups, field) => {
+                          const [tabName, sectionName] = getAuditFieldLocation(field.field);
+                          let group = groups.find((item) => item.tabName === tabName && item.sectionName === sectionName);
+                          if (!group) {
+                            group = { tabName, sectionName, fields: [] };
+                            groups.push(group);
+                          }
+                          group.fields.push(field);
+                          return groups;
+                        }, []);
+                        const createIssueNumber = createSnapshot.message.match(/#([^\s]+)/)?.[1] || log.IssueNumber;
+                        const plainText = logType === 'CREATE'
+                          ? ''
+                          : logType === 'ATTACHMENT'
+                          ? log.Comment || (attachment ? `Attached file: ${attachment.FileName}` : log.FieldName || 'Attachment updated')
+                          : (isFieldChange || isStatusChange) && changes.some((change) => change.field)
+                            ? ''
+                            : log.Comment || (log.FieldName ? `${log.FieldName}: ${log.OldValue || '—'} → ${log.NewValue || '—'}` : log.NewValue || 'Issue updated');
+
+                        return (
+                          <article key={log.Id} className="group relative">
+                            <span className="absolute -left-6 top-1 flex size-5 items-center justify-center rounded-full border border-border bg-background shadow-sm">
+                              <MarkerIcon className="size-3 text-primary" />
+                            </span>
+                            <div className="space-y-2 rounded-xl border border-border/70 bg-background/60 p-3 transition-colors hover:border-primary/40">
+                              <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2">
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <span className={`flex size-8 shrink-0 items-center justify-center rounded-full border ${actor.isSystem ? 'border-border bg-muted text-muted-foreground' : isCurrentUser ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600' : 'border-primary/20 bg-primary/10 text-primary'}`}>
+                                    {actor.isSystem ? <Activity className="size-4" /> : <UserRound className="size-4" />}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="truncate text-xs font-semibold">{actor.name}</span>
+                                      {isCurrentUser && <span className="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-bold text-emerald-600">You</span>}
+                                    </div>
+                                    {actor.employeeId && <span className="font-mono text-[9px] text-muted-foreground">{actor.employeeId}</span>}
+                                  </div>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-2">
+                                  <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${typeColor}`}>{logType}</span>
+                                  <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground"><Clock3 className="size-3" />{dateTimeLabel(log.CreatedAt)}</span>
+                                </div>
+                              </header>
+
+                              {logType === 'CREATE' ? (
+                                <div className="space-y-3 pt-1">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/20 bg-sky-500/5 px-3 py-2.5">
+                                    <div>
+                                      <p className="text-sm font-semibold">Issue created</p>
+                                      <p className="text-[11px] text-muted-foreground">
+                                        {createGroups.length ? 'Initial record details' : createSnapshot.message || 'The issue record was created.'}
+                                      </p>
+                                    </div>
+                                    {createIssueNumber && <span className="rounded-md border border-sky-500/20 bg-background/70 px-2.5 py-1 font-mono text-xs font-semibold text-sky-700 dark:text-sky-300">#{createIssueNumber}</span>}
+                                  </div>
+                                  {createGroups.map((group) => (
+                                    <section key={`${group.tabName}-${group.sectionName}`} className="overflow-hidden rounded-lg border border-border/60">
+                                      <div className="border-b border-border/50 bg-muted/30 px-3 py-2">
+                                        <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{group.tabName} · {group.sectionName}</span>
+                                      </div>
+                                      <dl className="grid grid-cols-1 gap-2 p-2 @lg:grid-cols-2 @4xl:grid-cols-3">
+                                        {group.fields.map((field) => (
+                                          <div key={field.field} className={`min-w-0 rounded-md bg-muted/20 px-2.5 py-2 ${field.field === 'Description' ? '@lg:col-span-2 @4xl:col-span-3' : ''}`}>
+                                            <dt className="text-[10px] font-medium text-muted-foreground">{field.field}</dt>
+                                            <dd className={`mt-0.5 break-words text-xs font-medium text-foreground ${field.field === 'Description' ? 'max-h-40 overflow-y-auto whitespace-pre-wrap' : 'whitespace-pre-wrap'}`}>
+                                              {field.value && field.value.toLowerCase() !== 'none' ? field.value : '—'}
+                                            </dd>
+                                          </div>
+                                        ))}
+                                      </dl>
+                                    </section>
+                                  ))}
+                                </div>
+                              ) : changes.length > 0 && (
+                                <div className="space-y-2 pt-1">
+                                  {changes.map((change, index) => change.field ? (
+                                    <div key={`${change.field}-${index}`} className="space-y-2 rounded-lg border border-border/60 bg-muted/20 p-2.5">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-xs font-bold">{change.field}</span>
+                                        <span className="rounded-full border border-primary/20 bg-primary/5 px-2 py-0.5 text-[9px] font-medium text-primary">{getAuditFieldLocation(change.field).join(' · ')}</span>
+                                      </div>
+                                      <div className="grid min-w-0 grid-cols-1 gap-2 @sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] @sm:items-center">
+                                        <div className="flex min-w-0 items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/5 p-2 text-destructive">
+                                          <span className="w-9 shrink-0 pt-0.5 text-[9px] font-semibold uppercase tracking-wide">From</span>
+                                          <span className={`block min-w-0 flex-1 whitespace-pre-wrap break-words text-[11px] line-through ${change.field === 'Description' ? 'max-h-32 overflow-y-auto' : ''}`}>{change.oldVal || '(empty)'}</span>
+                                        </div>
+                                        <ArrowRight className="mx-auto hidden size-4 shrink-0 text-muted-foreground @sm:block" />
+                                        <div className="flex min-w-0 items-start gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2 text-emerald-700 dark:text-emerald-300">
+                                          <span className="w-9 shrink-0 pt-0.5 text-[9px] font-semibold uppercase tracking-wide">To</span>
+                                          <span className={`block min-w-0 flex-1 whitespace-pre-wrap break-words text-[11px] font-semibold ${change.field === 'Description' ? 'max-h-32 overflow-y-auto' : ''}`}>{change.newVal || '(empty)'}</span>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <p key={`text-${index}`} className="whitespace-pre-wrap break-words text-xs leading-relaxed text-foreground/90">{change.text}</p>
+                                  ))}
+                                </div>
+                              )}
+                              {plainText && <p className="whitespace-pre-wrap break-words pt-1 text-xs leading-relaxed text-foreground">{plainText}</p>}
+                              {linkedFiles.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {linkedFiles.map((file) => <a key={file.Id} href={file.FilePath} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border bg-card px-2 py-1.5 text-[10px] hover:text-primary"><Paperclip className="size-3 shrink-0" /><span className="max-w-48 truncate">{file.FileName}</span></a>)}
+                                </div>
+                              )}
+                              {logType === 'ATTACHMENT' && attachment && (
+                                <a href={attachment.FilePath} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2 py-1.5 text-[10px] hover:text-primary"><Paperclip className="size-3" />{attachment.FileName}</a>
+                              )}
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  ) : <p className="rounded-xl border border-dashed border-border px-3 py-8 text-center text-xs text-muted-foreground">No {logFilter === 'comments' ? 'comments' : 'activity'} to show.</p>}
+                </div>
+              </section>
+            )}
+
+            {activeTab === 'ppc' && (
+              <section className="space-y-3">
+                <div className="flex items-center gap-2"><span className="flex size-8 items-center justify-center rounded-lg bg-violet-500/10 text-violet-600"><ClipboardCheck className="size-4" /></span><div><h2 className="text-sm font-bold">PPC Review</h2><p className="text-[10px] text-muted-foreground">Priority, target date, and submission state.</p></div></div>
+                {!canEditPpc && !isAdmin && <p className="flex items-center gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-2.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3.5 shrink-0" />{ppcLockReason}</p>}
+                <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @4xl:grid-cols-3">
+                  <Field label="Priority Category">{canEditPpc ? <Combobox options={dropdowns.PriorityCategory || []} value={issue.PriorityCategory || ''} onChange={(value) => updateIssue('PriorityCategory', value)} /> : <ReadValue value={issue.PriorityCategory} />}</Field>
+                  <Field label="Expected Target Date">{canEditPpc ? <input type="date" value={dateValue(issue.ExpectedTargetDate)} onChange={(event) => { const target = event.target.value; setIssue((current) => ({ ...current, ExpectedTargetDate: target, TaskCompletionPeriod: periodBetween(target, current.ActualTaskCompletionDate) })); }} className={INPUT_CLASS} /> : <ReadValue value={dateLabel(issue.ExpectedTargetDate)} />}</Field>
+                  <Field label="Submission Status">{canEditPpc ? <Combobox options={dropdowns.SubmissionStatus || []} value={issue.SubmissionStatus || ''} onChange={(value) => updateIssue('SubmissionStatus', value)} /> : <ReadValue value={issue.SubmissionStatus} />}</Field>
+                  <Field label="Submitted At"><ReadValue value={dateTimeLabel(issue.PpcSubmittedAt || issue.ppcsubmittedat)} /></Field>
+                </div>
+                {canEditPpc && <div className="flex justify-end"><button type="button" onClick={() => saveFields('ppc', { PriorityCategory: issue.PriorityCategory, ExpectedTargetDate: dateValue(issue.ExpectedTargetDate), SubmissionStatus: issue.SubmissionStatus, TaskCompletionPeriod: issue.TaskCompletionPeriod }, 'PPC review saved.', ['PriorityCategory', 'ExpectedTargetDate', 'SubmissionStatus'])} disabled={Boolean(saving)} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">{saving === 'ppc' ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}Save PPC review</button></div>}
+              </section>
+            )}
+
+            {activeTab === 'handler' && (
+              <section className="space-y-4">
+                <div className="flex items-center gap-2"><span className="flex size-8 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600"><Wrench className="size-4" /></span><div><h2 className="text-sm font-bold">Handler Work</h2><p className="text-[10px] text-muted-foreground">Execution targets and individual handler progress.</p></div></div>
+                {!canEditHandler && !isAdmin && <p className="flex items-center gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-2.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3.5 shrink-0" />{handlerLockReason}</p>}
+                <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @4xl:grid-cols-3">
+                  <Field label="Handler Given Target">{canEditHandler ? <input type="date" value={dateValue(issue.HandlerGivenTarget)} onChange={(event) => updateIssue('HandlerGivenTarget', event.target.value)} className={INPUT_CLASS} /> : <ReadValue value={dateLabel(issue.HandlerGivenTarget)} />}</Field>
+                  <Field label="Actual Completion Date">{canEditHandler ? <input type="date" value={dateValue(issue.ActualTaskCompletionDate)} onChange={(event) => { const actual = event.target.value; setIssue((current) => ({ ...current, ActualTaskCompletionDate: actual, TaskCompletionPeriod: periodBetween(current.ExpectedTargetDate, actual) })); }} className={INPUT_CLASS} /> : <ReadValue value={dateLabel(issue.ActualTaskCompletionDate)} />}</Field>
+                  <Field label="Completion Period"><ReadValue value={issue.TaskCompletionPeriod || periodBetween(issue.ExpectedTargetDate, issue.ActualTaskCompletionDate)} /></Field>
+                </div>
+                {canEditHandler && <div className="flex justify-end"><button type="button" onClick={() => saveFields('handler', { HandlerGivenTarget: dateValue(issue.HandlerGivenTarget), ActualTaskCompletionDate: dateValue(issue.ActualTaskCompletionDate), TaskCompletionPeriod: issue.TaskCompletionPeriod || periodBetween(issue.ExpectedTargetDate, issue.ActualTaskCompletionDate) }, 'Handler targets saved.', ['HandlerGivenTarget', 'ActualTaskCompletionDate'])} disabled={Boolean(saving)} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">{saving === 'handler' ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}Save handler work</button></div>}
+                <div className="border-t border-border/70 pt-3">
+                  <h3 className="mb-2 text-xs font-bold">Assigned Section Heads ({assignedHeadIds.length})</h3>
+                  {assignedHeadIds.length ? <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">{assignedHeadIds.map((employeeId) => {
+                    const handler = handlers.find((item) => String(item.HandlerEmpId).toUpperCase() === employeeId.toUpperCase()) || { HandlerEmpId: employeeId, HandlerName: headName(employeeId), Status: 'Open' };
+                    const canUpdate = isAdmin || (isPpcSubmitted && !isClosed && String(employeeId).toUpperCase() === currentEmpId.toUpperCase());
+                    return <div key={employeeId} className="rounded-lg border border-border/70 bg-background/60 p-2.5"><div className="mb-2 flex items-center justify-between gap-2"><span className="min-w-0 truncate text-xs font-semibold">{headName(employeeId)}</span><span className="rounded-full bg-muted px-2 py-0.5 text-[9px]">{handler.Status || 'Open'}</span></div>{canUpdate ? <Combobox options={handleLabels} value={handler.Status || 'Open'} onChange={(status) => saveHandlerStatus(handler, status)} placeholder="Update status" /> : <p className="text-[10px] text-muted-foreground">{employeeId}</p>}</div>;
+                  })}</div> : <p className="text-xs text-muted-foreground">No section heads assigned.</p>}
+                </div>
+              </section>
+            )}
+
+            {activeTab === 'taskStatus' && (
+              <section className="space-y-3">
+                <div className="flex items-center gap-2"><span className="flex size-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600"><CheckCircle2 className="size-4" /></span><div><h2 className="text-sm font-bold">Task Completion Status</h2><p className="text-[10px] text-muted-foreground">PPC close status and handler completion summary.</p></div></div>
+                {!canEditPpcTaskStatus && !isAdmin && <p className="flex items-center gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-2.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3.5 shrink-0" />{taskStatusLockReason}</p>}
+                <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @4xl:grid-cols-3">
+                  <Field label="Task Completion Status by PPC">
+                    {canEditPpcTaskStatus
+                      ? <Combobox options={dropdowns.TaskCompletionStatusByPPC || ['Open', 'In Progress', 'Closed', 'Terminated']} value={issue.TaskCompletionStatusByPPC || ''} onChange={(value) => updateIssue('TaskCompletionStatusByPPC', value)} />
+                      : <ReadValue value={issue.TaskCompletionStatusByPPC} />}
+                  </Field>
+                  <Field label="Task Completion Period"><ReadValue value={issue.TaskCompletionPeriod || periodBetween(issue.ExpectedTargetDate, issue.ActualTaskCompletionDate)} /></Field>
+                </div>
+                {canEditPpcTaskStatus && <div className="flex justify-end"><button type="button" onClick={() => saveFields('taskStatus', { TaskCompletionStatusByPPC: issue.TaskCompletionStatusByPPC, TaskCompletionPeriod: issue.TaskCompletionPeriod || periodBetween(issue.ExpectedTargetDate, issue.ActualTaskCompletionDate) }, 'PPC task status saved.')} disabled={Boolean(saving)} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">{saving === 'taskStatus' ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}Save task status</button></div>}
+                <div className="border-t border-border/70 pt-3">
+                  <h3 className="mb-2 text-xs font-bold">Handler completion</h3>
+                  {assignedHeadIds.length ? <div className="space-y-1.5">{assignedHeadIds.map((employeeId) => {
+                    const status = handlers.find((handler) => String(handler.HandlerEmpId).toUpperCase() === employeeId.toUpperCase())?.Status || 'Open';
+                    return <div key={employeeId} className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/60 px-2.5 py-2"><span className="min-w-0 truncate text-xs">{headName(employeeId)}</span><span className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-semibold ${String(status).toLowerCase() === 'closed' ? 'bg-emerald-500/10 text-emerald-600' : 'bg-muted text-muted-foreground'}`}>{status}</span></div>;
+                  })}</div> : <p className="text-xs text-muted-foreground">No handlers are assigned.</p>}
+                </div>
+              </section>
+            )}
+
+            {activeTab === 'attachments' && (
+              <section className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2"><span className="flex size-8 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-600"><Paperclip className="size-4" /></span><div><h2 className="text-sm font-bold">All Attachments ({attachments.length})</h2><p className="text-[10px] text-muted-foreground">Files from Issue Details, attachments, and comments.</p></div></div>
+                  {canUploadAttachments && <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-2.5 text-[10px] font-semibold text-primary-foreground hover:bg-primary/90">{uploading ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}Upload files<input ref={attachmentFileRef} type="file" multiple className="hidden" disabled={uploading} onChange={uploadAttachments} /></label>}
+                </div>
+                {!canUploadAttachments && !isAdmin && <p className="flex items-center gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-2.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3.5 shrink-0" />{attachmentLockReason}</p>}
+                {attachments.length ? <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">{attachments.map((file) => <article key={file.Id} className="flex min-w-0 items-center gap-2 rounded-lg border border-border/70 bg-background/60 p-2.5"><span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><FileText className="size-4" /></span><div className="min-w-0 flex-1"><a href={file.FilePath} target="_blank" rel="noopener noreferrer" className="block truncate text-xs font-semibold hover:text-primary">{file.FileName}</a><p className="mt-0.5 truncate text-[9px] text-muted-foreground">{file.Tab || 'ATTACHMENT'} · {file.CreatedBy || '—'} · {dateTimeLabel(file.CreatedAt)}</p></div>{canUploadAttachments && <button type="button" onClick={() => deleteAttachment(file)} disabled={deletingId === file.Id} aria-label={`Delete ${file.FileName}`} className="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50">{deletingId === file.Id ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}</button>}</article>)}</div> : <p className="rounded-xl border border-dashed border-border px-3 py-8 text-center text-xs text-muted-foreground">No attachments have been uploaded.</p>}
+              </section>
+            )}
+
+            {activeTab === 'stats' && (
+              <section className="space-y-3">
+                <div className="flex items-center gap-2"><span className="flex size-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600"><Info className="size-4" /></span><div><h2 className="text-sm font-bold">Issue Summary & Audit Details</h2><p className="text-[10px] text-muted-foreground">Current state and audit metadata.</p></div></div>
+                <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">
+                  <StatCard icon={Users} label="Assigned heads" value={assignedHeadIds.length} />
+                  <StatCard icon={Activity} label="History entries" value={logs.length} />
+                  <StatCard icon={Paperclip} label="Attachments" value={attachments.length} />
+                  <StatCard icon={CheckCircle2} label="Handler statuses closed" value={`${handlers.filter((item) => String(item.Status).toLowerCase() === 'closed').length}/${assignedHeadIds.length}`} />
+                  <StatCard icon={CalendarDays} label="Expected target" value={dateLabel(issue.ExpectedTargetDate)} />
+                  <StatCard icon={ShieldCheck} label="PPC status" value={issue.SubmissionStatus || '—'} />
+                </div>
+                <dl className="grid grid-cols-1 gap-2 rounded-xl border border-border/70 bg-background/60 p-3 @lg:grid-cols-2 @4xl:grid-cols-3">
+                  {[['Internal ID', issue.Id], ['Serial No.', issue.SNo], ['Created by', issue.CreatedBy], ['Created at', dateTimeLabel(issue.CreatedAt)], ['Updated by', issue.UpdatedBy], ['Updated at', dateTimeLabel(issue.UpdatedAt)]].map(([label, value]) => <div key={label} className="border-b border-border/50 py-1.5"><dt className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt><dd className="mt-0.5 break-words text-xs">{value || '—'}</dd></div>)}
+                </dl>
+              </section>
+            )}
+          </div>
+        </section>
+        <div
+          role="separator"
+          aria-label="Resize issue details panel"
+          aria-orientation="vertical"
+          onPointerDown={(event) => {
+            event.preventDefault();
+            setIsResizing(true);
+          }}
+          className="group hidden cursor-col-resize items-center justify-center rounded-full bg-transparent lg:col-start-2 lg:row-start-1 lg:flex"
+        >
+          <span className="h-12 w-1 rounded-full bg-muted-foreground/30 transition-colors group-hover:bg-primary/60" />
+        </div>
+      </div>
+    </main>
+  );
+}
+
+export default function EditIssueDetailsPage() {
+  return (
+    <Suspense fallback={<div className="flex min-h-[50vh] items-center justify-center text-sm text-muted-foreground">Loading editor…</div>}>
+      <EditIssueDetailsContent />
+    </Suspense>
+  );
+}

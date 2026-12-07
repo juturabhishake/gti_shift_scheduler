@@ -643,7 +643,6 @@ export default function HistoryPage() {
                           <Eye className="size-3" />
                           <span>View</span>
                         </button>
-
                         {isAdmin && (
                           <button
                             type="button"

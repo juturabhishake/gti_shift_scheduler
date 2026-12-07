@@ -245,7 +245,7 @@ function IssueDetailsContent() {
 
   if (!record) return null;
 
-  const formUrl = `/ng_major_issues/form?id=${encodeURIComponent(encryptId(record.Id))}&returnTo=${from === 'history' ? 'history' : 'view'}`;
+  const formUrl = `/ng_major_issues/editissuedetails?id=${encodeURIComponent(encryptId(record.Id))}&from=${from === 'history' ? 'history' : 'view'}`;
   const primaryImage = images[0];
   const fields = [
     ['Category', record.TypeOfRequest],

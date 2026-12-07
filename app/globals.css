@@ -223,7 +223,7 @@ html.dark body {
 }
 
 /* Keep permission cards compact and scrollable on narrow screens. */
-section > div.grid.grid-cols-1.gap-3 {
+.profile-access-grid {
   display: flex;
   gap: 0.75rem;
   overflow-x: auto;
@@ -231,13 +231,13 @@ section > div.grid.grid-cols-1.gap-3 {
   scroll-snap-type: x mandatory;
 }
 
-section > div.grid.grid-cols-1.gap-3 > [data-slot="card"] {
+.profile-access-grid > [data-slot="card"] {
   flex: 1 1 0;
   min-width: 190px;
   scroll-snap-align: start;
 }
 
-section > div.grid.grid-cols-1.gap-3 > [data-slot="card"] span.shrink-0 {
+.profile-access-grid > [data-slot="card"] span.shrink-0 {
   width: 0.5rem;
   height: 0.5rem;
   flex: 0 0 0.5rem;
@@ -247,15 +247,15 @@ section > div.grid.grid-cols-1.gap-3 > [data-slot="card"] span.shrink-0 {
   line-height: 0;
 }
 
-section > div.grid.grid-cols-1.gap-3 > [data-slot="card"]:nth-child(2) span.shrink-0 {
+.profile-access-grid > [data-slot="card"]:nth-child(2) span.shrink-0 {
   background: rgb(14 165 233);
 }
 
-section > div.grid.grid-cols-1.gap-3 > [data-slot="card"]:nth-child(3) span.shrink-0 {
+.profile-access-grid > [data-slot="card"]:nth-child(3) span.shrink-0 {
   background: rgb(16 185 129);
 }
 
-section > div.grid.grid-cols-1.gap-3 > [data-slot="card"]:nth-child(4) span.shrink-0 {
+.profile-access-grid > [data-slot="card"]:nth-child(4) span.shrink-0 {
   background: rgb(239 68 68);
 }
 
