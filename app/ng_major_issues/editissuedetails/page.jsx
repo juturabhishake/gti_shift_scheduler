@@ -1088,7 +1088,7 @@ function EditIssueDetailsContent() {
 
             {activeTab === 'handler' && (
               <section className="space-y-4">
-                <div className="flex items-center gap-2"><span className="flex size-8 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600"><Wrench className="size-4" /></span><div><h2 className="text-sm font-bold">Handler Work</h2><p className="text-[10px] text-muted-foreground">Execution targets and individual handler progress.</p></div></div>
+                <div className="flex items-center gap-2"><span className="flex size-8 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600"><Wrench className="size-4" /></span><div><h2 className="text-sm font-bold">Handler Work</h2><p className="text-[10px] text-muted-foreground">Execution targets and actual completion.</p></div></div>
                 {!canEditHandler && !isAdmin && <p className="flex items-center gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-2.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3.5 shrink-0" />{handlerLockReason}</p>}
                 <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @4xl:grid-cols-3">
                   <Field label="Handler Given Target">{canEditHandler ? <input type="date" value={dateValue(issue.HandlerGivenTarget)} onChange={(event) => updateIssue('HandlerGivenTarget', event.target.value)} className={INPUT_CLASS} /> : <ReadValue value={dateLabel(issue.HandlerGivenTarget)} />}</Field>
@@ -1096,20 +1096,12 @@ function EditIssueDetailsContent() {
                   <Field label="Completion Period"><ReadValue value={issue.TaskCompletionPeriod || periodBetween(issue.ExpectedTargetDate, issue.ActualTaskCompletionDate)} /></Field>
                 </div>
                 {canEditHandler && <div className="flex justify-end"><button type="button" onClick={() => saveFields('handler', { HandlerGivenTarget: dateValue(issue.HandlerGivenTarget), ActualTaskCompletionDate: dateValue(issue.ActualTaskCompletionDate), TaskCompletionPeriod: issue.TaskCompletionPeriod || periodBetween(issue.ExpectedTargetDate, issue.ActualTaskCompletionDate) }, 'Handler targets saved.', ['HandlerGivenTarget', 'ActualTaskCompletionDate'])} disabled={Boolean(saving)} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">{saving === 'handler' ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}Save handler work</button></div>}
-                <div className="border-t border-border/70 pt-3">
-                  <h3 className="mb-2 text-xs font-bold">Assigned Section Heads ({assignedHeadIds.length})</h3>
-                  {assignedHeadIds.length ? <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">{assignedHeadIds.map((employeeId) => {
-                    const handler = handlers.find((item) => String(item.HandlerEmpId).toUpperCase() === employeeId.toUpperCase()) || { HandlerEmpId: employeeId, HandlerName: headName(employeeId), Status: 'Open' };
-                    const canUpdate = isAdmin || (isPpcSubmitted && !isClosed && String(employeeId).toUpperCase() === currentEmpId.toUpperCase());
-                    return <div key={employeeId} className="rounded-lg border border-border/70 bg-background/60 p-2.5"><div className="mb-2 flex items-center justify-between gap-2"><span className="min-w-0 truncate text-xs font-semibold">{headName(employeeId)}</span><span className="rounded-full bg-muted px-2 py-0.5 text-[9px]">{handler.Status || 'Open'}</span></div>{canUpdate ? <Combobox options={handleLabels} value={handler.Status || 'Open'} onChange={(status) => saveHandlerStatus(handler, status)} placeholder="Update status" /> : <p className="text-[10px] text-muted-foreground">{employeeId}</p>}</div>;
-                  })}</div> : <p className="text-xs text-muted-foreground">No section heads assigned.</p>}
-                </div>
               </section>
             )}
 
             {activeTab === 'taskStatus' && (
               <section className="space-y-3">
-                <div className="flex items-center gap-2"><span className="flex size-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600"><CheckCircle2 className="size-4" /></span><div><h2 className="text-sm font-bold">Task Completion Status</h2><p className="text-[10px] text-muted-foreground">PPC close status and handler completion summary.</p></div></div>
+                <div className="flex items-center gap-2"><span className="flex size-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600"><CheckCircle2 className="size-4" /></span><div><h2 className="text-sm font-bold">Task Completion Status</h2><p className="text-[10px] text-muted-foreground">PPC status and handler completion statuses.</p></div></div>
                 {!canEditPpcTaskStatus && !isAdmin && <p className="flex items-center gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-2.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3.5 shrink-0" />{taskStatusLockReason}</p>}
                 <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @4xl:grid-cols-3">
                   <Field label="Task Completion Status by PPC">
@@ -1121,10 +1113,11 @@ function EditIssueDetailsContent() {
                 </div>
                 {canEditPpcTaskStatus && <div className="flex justify-end"><button type="button" onClick={() => saveFields('taskStatus', { TaskCompletionStatusByPPC: issue.TaskCompletionStatusByPPC, TaskCompletionPeriod: issue.TaskCompletionPeriod || periodBetween(issue.ExpectedTargetDate, issue.ActualTaskCompletionDate) }, 'PPC task status saved.')} disabled={Boolean(saving)} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">{saving === 'taskStatus' ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}Save task status</button></div>}
                 <div className="border-t border-border/70 pt-3">
-                  <h3 className="mb-2 text-xs font-bold">Handler completion</h3>
-                  {assignedHeadIds.length ? <div className="space-y-1.5">{assignedHeadIds.map((employeeId) => {
-                    const status = handlers.find((handler) => String(handler.HandlerEmpId).toUpperCase() === employeeId.toUpperCase())?.Status || 'Open';
-                    return <div key={employeeId} className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/60 px-2.5 py-2"><span className="min-w-0 truncate text-xs">{headName(employeeId)}</span><span className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-semibold ${String(status).toLowerCase() === 'closed' ? 'bg-emerald-500/10 text-emerald-600' : 'bg-muted text-muted-foreground'}`}>{status}</span></div>;
+                  <h3 className="mb-2 text-xs font-bold">Handler completion status</h3>
+                  {assignedHeadIds.length ? <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">{assignedHeadIds.map((employeeId) => {
+                    const handler = handlers.find((item) => String(item.HandlerEmpId || '').toUpperCase() === employeeId.toUpperCase()) || { HandlerEmpId: employeeId, HandlerName: headName(employeeId), Status: 'Open' };
+                    const canUpdate = isAdmin || (isPpcSubmitted && !isClosed && String(employeeId).toUpperCase() === currentEmpId.toUpperCase());
+                    return <div key={employeeId} className="rounded-lg border border-border/70 bg-background/60 p-2.5"><div className="mb-2 flex items-center justify-between gap-2"><span className="min-w-0 truncate text-xs font-semibold">{headName(employeeId)}</span><span className="rounded-full bg-muted px-2 py-0.5 text-[9px]">{handler.Status || 'Open'}</span></div>{canUpdate ? <Combobox options={handleLabels} value={handler.Status || 'Open'} onChange={(status) => saveHandlerStatus(handler, status)} placeholder="Update status" /> : <p className="text-[10px] text-muted-foreground">{employeeId}</p>}</div>;
                   })}</div> : <p className="text-xs text-muted-foreground">No handlers are assigned.</p>}
                 </div>
               </section>
