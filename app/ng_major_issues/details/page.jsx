@@ -373,7 +373,7 @@ function IssueDetailsContent() {
                 <button type="button" onClick={() => setActiveTab('Activity')} className="text-xs font-semibold text-primary hover:underline">View all</button>
               </div>
               <div className="max-h-[360px] min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1 xl:max-h-none">
-                <ActivityList logs={commentLogs} />
+                <ActivityList logs={commentLogs} attachments={attachments} />
               </div>
             </section>
           </aside>
@@ -391,7 +391,7 @@ function IssueDetailsContent() {
               </button>
             ))}
           </div>
-          <ActivityList logs={filteredLogs} />
+          <ActivityList logs={filteredLogs} attachments={attachments} />
         </section>
       )}
       {activeTab === 'Attachments' && <section className="rounded-lg border border-border bg-card p-2 sm:p-3"><h3 className="mb-2 text-sm font-semibold">Attachments ({attachments.length})</h3><AttachmentTable files={sortedAttachments} /></section>}
@@ -581,13 +581,20 @@ function AttachmentTable({ files }) {
   );
 }
 
-function ActivityList({ logs }) {
+function ActivityList({ logs, attachments = [] }) {
   if (!logs.length) return <EmptyState>No activity logs found.</EmptyState>;
   return (
     <ol className="space-y-0.5">
       {logs.map((log, index) => {
         const imagePath = log.NewValue && /\.(avif|bmp|gif|heic|heif|jpe?g|png|svg|tiff?|webp)(\?.*)?$/i.test(log.NewValue) ? log.NewValue : '';
         const type = String(log.LogType || '').toUpperCase();
+        const commentAttachments = type === 'COMMENT'
+          ? attachments.filter(
+              (attachment) =>
+                String(attachment.Tab || '').toUpperCase() === 'LOGS' &&
+                Number(attachment.External_Id) === Number(log.Id)
+            )
+          : [];
         const isDeletedAttachment = type === 'ATTACHMENT' && /delete/i.test(`${log.Comment || ''} ${log.FieldName || ''}`);
         const presentation = type === 'COMMENT'
           ? { Icon: MessageSquareText, color: 'bg-violet-500/10 text-violet-600' }
@@ -618,6 +625,23 @@ function ActivityList({ logs }) {
                 {log.CreatedBy && <><span>·</span><UserRound className="size-3 shrink-0" /><span className="break-all">{log.CreatedBy}</span></>}
               </p>
               {log.Comment && <p className="mt-1 whitespace-pre-wrap break-words text-xs">{log.Comment}</p>}
+              {commentAttachments.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {commentAttachments.map((attachment) => (
+                    <a
+                      key={attachment.Id}
+                      href={attachment.FilePath}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 text-[11px] hover:border-primary/40 hover:text-primary"
+                    >
+                      <Paperclip className="size-3 shrink-0" />
+                      <span className="max-w-48 truncate">{attachment.FileName}</span>
+                      <ExternalLink className="size-3 shrink-0" />
+                    </a>
+                  ))}
+                </div>
+              )}
               {imagePath && <a href={imagePath} target="_blank" rel="noopener noreferrer" className="mt-1 block w-fit"><Image src={imagePath} alt="Activity attachment" width={72} height={48} unoptimized className="h-12 w-[72px] rounded border border-border object-cover" /></a>}
             </div>
           </li>

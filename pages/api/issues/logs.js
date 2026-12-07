@@ -41,7 +41,7 @@ export default async function handler(req, res) {
 
   if (req.method === 'POST') {
     const { issueId, issueNumber, logType = 'COMMENT', comment, userTag = 'System' } = req.body;
-    if ((!issueNumber && !issueId) || !comment) {
+    if ((!issueNumber && !issueId) || typeof comment !== 'string') {
       return res.status(400).json({ error: 'Issue identifier and comment are required' });
     }
     try {
@@ -54,7 +54,7 @@ export default async function handler(req, res) {
       const result = await prisma.$queryRawUnsafe(
         `EXEC sp_SaveIssueLog @MajorIssues_id = ${cleanId}, @IssueNumber = N'${cleanIssue}', @LogType = N'${cleanType}', @Comment = N'${cleanComment}', @CreatedBy = N'${cleanUser}'`
       );
-      return res.status(200).json({ success: true, logId: result?.[0]?.NewLogId });
+      return res.status(200).json({ success: true, logId: result?.[0]?.LogId });
     } catch (err) {
       console.error('Failed to save log:', err);
       return res.status(500).json({ error: 'Failed to save log', details: err.message });

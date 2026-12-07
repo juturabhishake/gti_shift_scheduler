@@ -23,6 +23,7 @@ import {
   Clock,
   History as HistoryIcon,
   PlusCircle,
+  Plus,
   Activity,
   FileText,
   ArrowRight,
@@ -536,6 +537,11 @@ function IssueFormContent() {
   const [savingHandlerEmp, setSavingHandlerEmp] = useState(null);
 
   const [attachments, setAttachments] = useState([]);
+  const [pendingFormFiles, setPendingFormFiles] = useState([]);
+  const [commentFiles, setCommentFiles] = useState([]);
+  const [commentAttachmentLogId, setCommentAttachmentLogId] = useState(null);
+  const formFileInputRef = useRef(null);
+  const commentFileInputRef = useRef(null);
   const [loadingAttachments, setLoadingAttachments] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
   const [deletingAttachmentId, setDeletingAttachmentId] = useState(null);
@@ -941,7 +947,61 @@ function IssueFormContent() {
     return 'System';
   }
 
-  async function postIssueData(customPayload, setSaveState) {
+  function handleFileSelection(event, setSelectedFiles, { single = false } = {}) {
+    const selected = Array.from(event.currentTarget.files || []);
+    if (single && selected.length > 1) {
+      toast.error('Select one file at a time for Issue Details.');
+    }
+    const valid = selected.filter((file) => file.size > 0 && file.size <= 20 * 1024 * 1024);
+    if (valid.length !== selected.length) {
+      toast.error('Each file must be between 1 byte and 20MB');
+    }
+    if (valid.length) {
+      setSelectedFiles((current) => {
+        if (single) return [valid[0]];
+        const next = [...current];
+        valid.forEach((file) => {
+          if (!next.some((existing) => existing.name === file.name && existing.size === file.size && existing.lastModified === file.lastModified)) {
+            next.push(file);
+          }
+        });
+        return next;
+      });
+    }
+    event.currentTarget.value = '';
+  }
+
+  async function uploadIssueFile(file, tab, externalId, issueId = recordId, issueNumber = sec1.IssueNumber) {
+    const base64Data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error(`Unable to read ${file.name}`));
+      reader.readAsDataURL(file);
+    });
+
+    const response = await fetch('/api/issues/attachments', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        issueId,
+        issueNumber,
+        fileName: file.name,
+        fileType: file.type,
+        fileSize: file.size,
+        base64Data,
+        userTag: getUserTag(),
+        tab,
+        externalId,
+      }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(result.error || `Failed to upload ${file.name}`);
+    }
+    return result;
+  }
+
+  async function postIssueData(customPayload, setSaveState, { showSuccess = true, deferSuccess = false } = {}) {
     setSaveState('loading');
     try {
       const fullPayload = {
@@ -982,22 +1042,22 @@ function IssueFormContent() {
         }));
       }
 
-      setSaveState('success');
-      toast.success('Saved successfully!');
-      setTimeout(() => setSaveState('idle'), 3000);
+      if (!deferSuccess) setSaveState('success');
+      if (showSuccess) toast.success('Saved successfully!');
+      if (!deferSuccess) setTimeout(() => setSaveState('idle'), 3000);
 
       const effectiveIssueNumber = resData.issueNumber || sec1.IssueNumber;
       const effectiveId = resData.id || recordId;
       if (effectiveIssueNumber || effectiveId) {
         fetchLogs(effectiveIssueNumber, effectiveId);
       }
-      return true;
+      return resData;
     } catch (err) {
       console.error('Save error:', err);
       setSaveState('error');
       toast.error(err.message ?? 'Failed to save.');
       setTimeout(() => setSaveState('idle'), 3000);
-      return false;
+      return null;
     }
   }
 
@@ -1053,10 +1113,45 @@ function IssueFormContent() {
       return;
     }
 
+    if (recordId > 0 && loadingAttachments) {
+      toast.error('Please wait while existing attachments load.');
+      return;
+    }
+    if (issueDetailAttachments.length + pendingFormFiles.length === 0) {
+      toast.error('Please attach at least one file in Issue Details.');
+      return;
+    }
+
     setValError1('');
     setSec1(section1Payload);
-    const saved = await postIssueData(section1Payload, setSaveState1);
-    if (saved && !isAdmin) {
+    const saved = await postIssueData(section1Payload, setSaveState1, {
+      showSuccess: false,
+      deferSuccess: pendingFormFiles.length > 0,
+    });
+    if (!saved) return;
+
+    const savedIssueId = Number(saved.id || recordId);
+    const savedIssueNumber = saved.issueNumber || section1Payload.IssueNumber;
+    if (pendingFormFiles.length) {
+      setUploadingFile(true);
+      try {
+        for (const file of pendingFormFiles) {
+          await uploadIssueFile(file, 'FORM', savedIssueId, savedIssueId, savedIssueNumber);
+          setPendingFormFiles((current) => current.filter((pendingFile) => pendingFile !== file));
+        }
+        await fetchAttachments(savedIssueNumber, savedIssueId);
+        setSaveState1('success');
+        setTimeout(() => setSaveState1('idle'), 3000);
+      } catch (error) {
+        setSaveState1('error');
+        toast.error(`Issue details saved, but attachment upload failed: ${error.message}`);
+        return;
+      } finally {
+        setUploadingFile(false);
+      }
+    }
+    toast.success('Issue details and attachments saved.');
+    if (!isAdmin) {
       setOriginalResponsibleHeadIds(allowedHeadIds);
     }
   }
@@ -1181,8 +1276,8 @@ function IssueFormContent() {
       toast.error('Record is closed');
       return;
     }
-    if (!commentInput.trim()) {
-      toast.error('Please enter a comment');
+    if (!commentInput.trim() && commentFiles.length === 0) {
+      toast.error('Enter a comment or attach a file');
       return;
     }
     if (!sec1.IssueNumber && !recordId) {
@@ -1191,21 +1286,38 @@ function IssueFormContent() {
     }
     setPostingComment(true);
     try {
-      const res = await fetch('/api/issues/logs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          issueId: recordId,
-          issueNumber: sec1.IssueNumber,
-          logType: 'COMMENT',
-          comment: commentInput.trim(),
-          userTag: getUserTag(),
-        }),
-      });
-      if (!res.ok) throw new Error('Failed to post note');
-      toast.success('Work note posted!');
+      let logId = commentAttachmentLogId;
+      if (!logId) {
+        const response = await fetch('/api/issues/logs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            issueId: recordId,
+            issueNumber: sec1.IssueNumber,
+            logType: 'COMMENT',
+            comment: commentInput.trim() || 'Attachments',
+            userTag: getUserTag(),
+          }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || 'Failed to post note');
+        logId = Number(result.logId);
+        if (!Number.isSafeInteger(logId) || logId < 1) {
+          throw new Error('Comment was saved but the log ID was not returned.');
+        }
+        setCommentAttachmentLogId(logId);
+      }
+
+      for (const file of commentFiles) {
+        await uploadIssueFile(file, 'LOGS', logId);
+        setCommentFiles((current) => current.filter((pendingFile) => pendingFile !== file));
+      }
+
+      toast.success('Comment posted!');
       setCommentInput('');
+      setCommentAttachmentLogId(null);
       fetchLogs(sec1.IssueNumber, recordId);
+      fetchAttachments(sec1.IssueNumber, recordId);
     } catch (err) {
       toast.error(err.message || 'Failed to post note');
     } finally {
@@ -1214,8 +1326,8 @@ function IssueFormContent() {
   }
 
   async function handleFileUpload(e) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
 
     if (!isAdmin && ppcStatusLockReason) {
       toast.error(ppcStatusLockReason);
@@ -1234,46 +1346,23 @@ function IssueFormContent() {
       return;
     }
 
-    if (file.size > 20 * 1024 * 1024) {
-      toast.error('File size exceeds 20MB limit');
+    if (files.some((file) => file.size > 20 * 1024 * 1024 || file.size === 0)) {
+      toast.error('Each file must be between 1 byte and 20MB');
       e.target.value = '';
       return;
     }
 
     setUploadingFile(true);
     try {
-      const reader = new FileReader();
-      reader.onload = async () => {
-        try {
-          const base64Data = reader.result;
-          const res = await fetch('/api/issues/attachments', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              issueId: recordId,
-              issueNumber: sec1.IssueNumber,
-              fileName: file.name,
-              fileType: file.type,
-              fileSize: file.size,
-              base64Data,
-              userTag: getUserTag(),
-            }),
-          });
-          if (!res.ok) throw new Error('Upload failed');
-          toast.success('Attachment uploaded successfully!');
-          fetchAttachments(sec1.IssueNumber, recordId);
-          fetchLogs(sec1.IssueNumber, recordId);
-        } catch (err) {
-          toast.error(err.message || 'Upload failed');
-        } finally {
-          setUploadingFile(false);
-          e.target.value = '';
-        }
-      };
-      reader.readAsDataURL(file);
+      for (const file of files) {
+        await uploadIssueFile(file, 'ATTACHMENT', null);
+      }
+      toast.success('Attachments uploaded successfully!');
+      fetchAttachments(sec1.IssueNumber, recordId);
+      fetchLogs(sec1.IssueNumber, recordId);
     } catch (err) {
-      console.error(err);
-      toast.error('Failed to read file');
+      toast.error(err.message || 'Upload failed');
+    } finally {
       setUploadingFile(false);
       e.target.value = '';
     }
@@ -1400,6 +1489,10 @@ function IssueFormContent() {
           .filter(Boolean),
       ]));
 
+  const issueDetailAttachments = attachments.filter(
+    (attachment) => String(attachment.Tab || '').toUpperCase() === 'FORM'
+  );
+  const canManageFormAttachments = !section1Disabled;
   const hasSavedRecord = Boolean(recordId > 0 && sec1.IssueNumber);
 
   return (
@@ -1644,6 +1737,66 @@ function IssueFormContent() {
               placeholder="Select one or more Responsible Section Heads..."
               disabled={section1Disabled}
             />
+          </div>
+
+          <div className="md:col-span-2">
+            <FieldLabel htmlFor="issueDetailAttachments">Issue Details Attachments</FieldLabel>
+            <div className="rounded-lg border border-border/70 bg-background/50 p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-muted-foreground">
+                  At least one file is required. Select one file at a time, up to 20MB.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => formFileInputRef.current?.click()}
+                  disabled={!canManageFormAttachments || section1Disabled || uploadingFile}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Plus className="size-3.5" />
+                  Add file
+                </button>
+                <input
+                  ref={formFileInputRef}
+                  id="issueDetailAttachments"
+                  type="file"
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.gif,.webp,.bmp"
+                  className="hidden"
+                  disabled={!canManageFormAttachments || section1Disabled || uploadingFile}
+                  onChange={(event) => handleFileSelection(event, setPendingFormFiles, { single: true })}
+                />
+              </div>
+              {(issueDetailAttachments.length > 0 || pendingFormFiles.length > 0) ? (
+                <ul className="mt-2 space-y-1">
+                  {issueDetailAttachments.map((attachment) => (
+                    <li key={`saved-${attachment.Id}`} className="flex items-center gap-2 text-xs">
+                      <Paperclip className="size-3 shrink-0 text-primary" />
+                      <a href={attachment.FilePath} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate hover:underline">
+                        {attachment.FileName}
+                      </a>
+                      <span className="shrink-0 text-[10px] text-muted-foreground">Saved</span>
+                    </li>
+                  ))}
+                  {pendingFormFiles.map((file) => (
+                    <li key={`${file.name}-${file.lastModified}`} className="flex items-center gap-2 text-xs">
+                      <Paperclip className="size-3 shrink-0 text-primary" />
+                      <span className="min-w-0 truncate">{file.name}</span>
+                      <span className="shrink-0 text-[10px] text-muted-foreground">Ready</span>
+                      <button
+                        type="button"
+                        onClick={() => setPendingFormFiles((current) => current.filter((item) => item !== file))}
+                        disabled={!canManageFormAttachments || uploadingFile}
+                        aria-label={`Remove ${file.name}`}
+                        className="ml-auto rounded p-1 text-muted-foreground hover:bg-muted hover:text-destructive disabled:opacity-50"
+                      >
+                        <Trash2 className="size-3" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-2 text-[11px] text-destructive">No issue details attachment selected.</p>
+              )}
+            </div>
           </div>
         </div>
       </SectionCard>
@@ -1964,6 +2117,7 @@ function IssueFormContent() {
                   <input
                     type="file"
                     className="hidden"
+                    multiple
                     disabled={uploadingFile}
                     onChange={handleFileUpload}
                   />
@@ -2134,29 +2288,69 @@ function IssueFormContent() {
 
             <div className="rounded-xl border border-border/80 bg-background/80 p-3 space-y-2.5">
               <FieldLabel htmlFor="workNote" required={false}>Add Work Note / Comment</FieldLabel>
-              <textarea
-                id="workNote"
-                rows={2}
-                value={commentInput}
-                onChange={(e) => setCommentInput(e.target.value)}
-                disabled={!canPostWorkNote || postingComment}
-                placeholder={
-                  !isAdmin && ppcStatusLockReason
-                    ? ppcStatusLockReason
-                    : !canPostWorkNote
-                    ? 'Record is closed. Work notes cannot be added.'
-                    : 'Type internal work note, follow-up remarks, or comments here...'
-                }
-                className={cn(
-                  'w-full rounded-lg border border-border/80 bg-card/60 p-2.5 text-xs text-foreground placeholder:text-muted-foreground outline-none transition-all resize-y',
-                  canPostWorkNote ? 'focus:border-primary' : 'opacity-60 cursor-not-allowed bg-muted/30'
-                )}
-              />
+              <div className="relative">
+                <textarea
+                  id="workNote"
+                  rows={2}
+                  value={commentInput}
+                  onChange={(e) => setCommentInput(e.target.value)}
+                  disabled={!canPostWorkNote || postingComment || Boolean(commentAttachmentLogId)}
+                  placeholder={
+                    !isAdmin && ppcStatusLockReason
+                      ? ppcStatusLockReason
+                      : !canPostWorkNote
+                      ? 'Record is closed. Work notes cannot be added.'
+                      : 'Type a comment or attach files...'
+                  }
+                  className={cn(
+                    'w-full rounded-lg border border-border/80 bg-card/60 p-2.5 pr-12 text-xs text-foreground placeholder:text-muted-foreground outline-none transition-all resize-y',
+                    canPostWorkNote ? 'focus:border-primary' : 'opacity-60 cursor-not-allowed bg-muted/30'
+                  )}
+                />
+                <input
+                  ref={commentFileInputRef}
+                  type="file"
+                  multiple
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.gif,.webp,.bmp"
+                  className="hidden"
+                  disabled={!canPostWorkNote || postingComment}
+                  onChange={(event) => handleFileSelection(event, setCommentFiles)}
+                />
+                <button
+                  type="button"
+                  onClick={() => commentFileInputRef.current?.click()}
+                  disabled={!canPostWorkNote || postingComment}
+                  aria-label="Attach files to comment"
+                  title="Attach files"
+                  className="absolute bottom-2 right-2 flex size-7 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm transition-colors hover:bg-primary hover:text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Plus className="size-4" />
+                </button>
+              </div>
+              {commentFiles.length > 0 && (
+                <ul className="flex flex-wrap gap-1.5">
+                  {commentFiles.map((file) => (
+                    <li key={`${file.name}-${file.lastModified}`} className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-muted/40 py-1 pl-2 pr-1 text-[11px]">
+                      <Paperclip className="size-3 shrink-0 text-primary" />
+                      <span className="max-w-48 truncate">{file.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => setCommentFiles((current) => current.filter((item) => item !== file))}
+                        disabled={postingComment}
+                        aria-label={`Remove ${file.name}`}
+                        className="rounded-full p-1 text-muted-foreground hover:bg-background hover:text-destructive disabled:opacity-50"
+                      >
+                        <XCircle className="size-3" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
               <div className="flex justify-end">
                 <button
                   type="button"
                   onClick={handleAddWorkNote}
-                  disabled={!canPostWorkNote || postingComment || !commentInput.trim()}
+                  disabled={!canPostWorkNote || postingComment || (!commentInput.trim() && commentFiles.length === 0)}
                   className="flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition-all shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {postingComment ? (
@@ -2237,6 +2431,13 @@ function IssueFormContent() {
                        log.Comment?.replace(/^(Attached file:\s*|Uploaded attachment:\s*|Deleted attachment:\s*)/i, '') ||
                        'Attachment')
                     : null;
+                  const commentAttachments = log.LogType === 'COMMENT'
+                    ? attachments.filter(
+                        (attachment) =>
+                          String(attachment.Tab || '').toUpperCase() === 'LOGS' &&
+                          Number(attachment.External_Id) === Number(log.Id)
+                      )
+                    : [];
                   const commentEntries = log.Comment
                     ? log.LogType === 'FIELD_CHANGE'
                       ? parseFieldChangeComment(log.Comment)
@@ -2506,6 +2707,23 @@ function IssueFormContent() {
                                   </p>
                                 );
                               })}
+                            {commentAttachments.length > 0 && (
+                              <div className="flex flex-wrap gap-2 pt-1">
+                                {commentAttachments.map((attachment) => (
+                                  <a
+                                    key={attachment.Id}
+                                    href={attachment.FilePath}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs hover:border-primary/40 hover:text-primary"
+                                  >
+                                    <Paperclip className="size-3 shrink-0" />
+                                    <span className="max-w-56 truncate">{attachment.FileName}</span>
+                                    <ExternalLink className="size-3 shrink-0" />
+                                  </a>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         ) : log.OldValue && log.NewValue ? (
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl border border-border/60 bg-muted/30 mt-1">
