@@ -10,7 +10,7 @@ import HandlerStatusCell from '@/components/ng_issues/HandlerStatusCell';
 import MultiSelectFilter from '@/components/ng_issues/MultiSelectFilter';
 import DateRangePicker from '@/components/ng_issues/DateRangePicker';
 import { cn } from '@/lib/utils';
-import { format } from 'date-fns';
+import { endOfMonth, format, startOfMonth } from 'date-fns';
 import { useAccessCheck } from "@/lib/useAccessCheck";
 import { useAdminAccessCheck } from "@/lib/checkAdmin";
 import { encryptId } from "@/lib/crypto";
@@ -40,6 +40,11 @@ const COLUMNS = [
   { key: 'UpdatedBy', label: 'Updated By', group: 'Audit' },
 ];
 
+function getCurrentMonthRange() {
+  const today = new Date();
+  return { from: startOfMonth(today), to: endOfMonth(today) };
+}
+
 function formatDate(val) {
   if (!val) return '—';
   return String(val).split('T')[0];
@@ -67,7 +72,7 @@ export default function ViewPage() {
   const [error, setError] = useState(null);
 
   const [globalSearch, setGlobalSearch] = useState('');
-  const [dateRange, setDateRange] = useState({ from: undefined, to: undefined });
+  const [dateRange, setDateRange] = useState(getCurrentMonthRange);
   const [sortConfig, setSortConfig] = useState({ key: null, direction: 'default' });
   const [columnFilters, setColumnFilters] = useState({});
 
@@ -195,7 +200,7 @@ export default function ViewPage() {
 
   function resetAllFilters() {
     setGlobalSearch('');
-    setDateRange({ from: undefined, to: undefined });
+    setDateRange(getCurrentMonthRange());
     setColumnFilters({});
     setSortConfig({ key: null, direction: 'default' });
     setCurrentPage(1);

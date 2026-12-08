@@ -33,7 +33,7 @@ import { useAdminAccessCheck } from "@/lib/checkAdmin";
 import { encryptId } from "@/lib/crypto";
 import { getStoredAuth } from "@/lib/auth";
 import { formatIssueTime } from '@/lib/formatIssueTime';
-import { format } from 'date-fns';
+import { endOfMonth, format, startOfMonth } from 'date-fns';
 
 const COLUMNS = [
   { key: 'Id', label: 'ID', group: 'Audit' },
@@ -93,6 +93,11 @@ function sqlBit(value) {
   return value === true || value === 1 || value === '1';
 }
 
+function getCurrentMonthRange() {
+  const today = new Date();
+  return { from: startOfMonth(today), to: endOfMonth(today) };
+}
+
 export default function HistoryPage() {
   const router = useRouter();
   const { currentUser, allUsers } = useIssues();
@@ -117,7 +122,7 @@ export default function HistoryPage() {
   const [activeTab, setActiveTab] = useState(isPPC ? 'ppc' : 'all');
 
   const [globalSearch, setGlobalSearch] = useState('');
-  const [dateRange, setDateRange] = useState({ from: undefined, to: undefined });
+  const [dateRange, setDateRange] = useState(getCurrentMonthRange);
   const [sortConfig, setSortConfig] = useState({ key: null, direction: 'default' });
   const [columnFilters, setColumnFilters] = useState({});
 
@@ -222,7 +227,7 @@ export default function HistoryPage() {
 
   function resetAllFilters() {
     setGlobalSearch('');
-    setDateRange({ from: undefined, to: undefined });
+    setDateRange(getCurrentMonthRange());
     setColumnFilters({});
     setSortConfig({ key: null, direction: 'default' });
     setCurrentPage(1);
