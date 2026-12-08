@@ -6,6 +6,7 @@ import { Search, ArrowUpDown, ArrowUp, ArrowDown, RotateCcw, ExternalLink, Chevr
 import { toast } from 'sonner';
 import { useIssues } from '@/app/ng_major_issues/context/IssuesContext';
 import StatusPill from '@/components/ng_issues/StatusPill';
+import HandlerStatusCell from '@/components/ng_issues/HandlerStatusCell';
 import MultiSelectFilter from '@/components/ng_issues/MultiSelectFilter';
 import DateRangePicker from '@/components/ng_issues/DateRangePicker';
 import { cn } from '@/lib/utils';
@@ -13,6 +14,7 @@ import { format } from 'date-fns';
 import { useAccessCheck } from "@/lib/useAccessCheck";
 import { useAdminAccessCheck } from "@/lib/checkAdmin";
 import { encryptId } from "@/lib/crypto";
+import { formatIssueTime } from '@/lib/formatIssueTime';
 const COLUMNS = [
   { key: 'IssueNumber', label: 'Issue Number', group: 'Issue Details' },
   { key: 'DateRaised', label: 'Date Raised', group: 'Issue Details' },
@@ -46,12 +48,14 @@ function formatDate(val) {
 function cellValue(col, row) {
   const v = row[col.key];
   if (v === null || v === undefined || v === '') return '—';
+  if (col.key === 'TimeRaised') return formatIssueTime(v);
   if (col.key.toLowerCase().includes('date')) return formatDate(v);
   return String(v);
 }
 
 export default function ViewPage() {
   const router = useRouter();
+  const { allUsers } = useIssues();
   const PAGE_ID_FOR_THIS_FORM = 2036;
   const {
     isLoading: isAccessLoading,
@@ -443,7 +447,9 @@ export default function ViewPage() {
                         )}
                         title={col.key === 'Description' ? String(row[col.key] ?? '') : undefined}
                       >
-                        {col.isStatus ? (
+                        {col.key === 'TaskCompletionStatusByHandler' ? (
+                          <HandlerStatusCell row={row} allUsers={allUsers} />
+                        ) : col.isStatus ? (
                           <StatusPill status={row[col.key] || undefined} size="sm" />
                         ) : (
                           cellValue(col, row)

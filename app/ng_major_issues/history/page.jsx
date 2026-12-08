@@ -17,7 +17,6 @@ import {
   ClipboardList,
   UserCheck,
   ShieldCheck,
-  Send,
   Loader2,
   Eye,
   Trash2
@@ -25,6 +24,7 @@ import {
 import { toast } from 'sonner';
 import { useIssues } from '@/app/ng_major_issues/context/IssuesContext';
 import StatusPill from '@/components/ng_issues/StatusPill';
+import HandlerStatusCell from '@/components/ng_issues/HandlerStatusCell';
 import MultiSelectFilter from '@/components/ng_issues/MultiSelectFilter';
 import DateRangePicker from '@/components/ng_issues/DateRangePicker';
 import { cn } from '@/lib/utils';
@@ -32,31 +32,41 @@ import { useAccessCheck } from "@/lib/useAccessCheck";
 import { useAdminAccessCheck } from "@/lib/checkAdmin";
 import { encryptId } from "@/lib/crypto";
 import { getStoredAuth } from "@/lib/auth";
+import { formatIssueTime } from '@/lib/formatIssueTime';
 import { format } from 'date-fns';
 
 const COLUMNS = [
+  { key: 'Id', label: 'ID', group: 'Audit' },
+  { key: 'SNo', label: 'S/No', group: 'Audit' },
   { key: 'IssueNumber', label: 'Issue Number', group: 'Issue Details' },
   { key: 'DateRaised', label: 'Date Raised', group: 'Issue Details' },
   { key: 'TimeRaised', label: 'Raised Time', group: 'Issue Details' },
   { key: 'RaisedSection', label: 'Raised Section', group: 'Issue Details' },
   { key: 'SubSection', label: 'Sub Section', group: 'Issue Details' },
+  { key: 'RaisedPersonId', label: 'Raised Person ID', group: 'Issue Details' },
   { key: 'RaisedPersonName', label: 'Raised Person', group: 'Issue Details' },
   { key: 'TypeOfRequest', label: 'Type of Request', group: 'Issue Details' },
   { key: 'Description', label: 'Description', group: 'Issue Details' },
   { key: 'EffectsOn', label: 'Effects On', group: 'Issue Details' },
   { key: 'ResponsibleSection', label: 'Responsible Section', group: 'Issue Details' },
+  { key: 'FirstLevelInformedId', label: 'First Level Informed ID', group: 'Issue Details' },
   { key: 'FirstLevelInformedName', label: 'First Level Informed', group: 'Issue Details' },
+  { key: 'ResponsibleSectionHeadId', label: 'Responsible Section Head ID', group: 'Issue Details' },
   { key: 'ResponsibleSectionHeadName', label: 'Responsible Section Head', group: 'Issue Details' },
   { key: 'PriorityCategory', label: 'Priority Category', group: 'PPC Review' },
   { key: 'ExpectedTargetDate', label: 'Expected Target Date', group: 'PPC Review' },
   { key: 'SubmissionStatus', label: 'Submission Status', group: 'PPC Review', isStatus: true },
+  { key: 'PpcSubmittedAt', label: 'PPC Submitted At', group: 'PPC Review' },
   { key: 'HandlerGivenTarget', label: 'Handler Given Target', group: 'Handler' },
   { key: 'ActualTaskCompletionDate', label: 'Actual Completion Date', group: 'Handler' },
   { key: 'TaskCompletionStatusByHandler', label: 'Status By Handler', group: 'Handler', isStatus: true },
   { key: 'TaskCompletionStatusByPPC', label: 'Status By PPC', group: 'Handler', isStatus: true },
   { key: 'TaskCompletionPeriod', label: 'Completion Period', group: 'Handler' },
   { key: 'CreatedBy', label: 'Created By', group: 'Audit' },
+  { key: 'CreatedAt', label: 'Created At', group: 'Audit' },
   { key: 'UpdatedBy', label: 'Updated By', group: 'Audit' },
+  { key: 'UpdatedAt', label: 'Updated At', group: 'Audit' },
+  { key: 'FormAttachments', label: 'Attachments', group: 'Issue Details', isAttachment: true },
 ];
 
 function formatDate(val) {
@@ -64,16 +74,28 @@ function formatDate(val) {
   return String(val).split('T')[0];
 }
 
+function formatDateTime(val) {
+  if (!val) return '—';
+  const parsed = new Date(val);
+  return Number.isNaN(parsed.getTime()) ? String(val) : parsed.toLocaleString();
+}
+
 function cellValue(col, row) {
   const v = row[col.key];
   if (v === null || v === undefined || v === '') return '—';
-  if (col.key.toLowerCase().includes('date')) return formatDate(v);
+  if (col.key === 'TimeRaised') return formatIssueTime(v);
+  if (col.key.endsWith('At')) return formatDateTime(v);
+  if (col.key.toLowerCase().includes('date') || col.key === 'HandlerGivenTarget') return formatDate(v);
   return String(v);
+}
+
+function sqlBit(value) {
+  return value === true || value === 1 || value === '1';
 }
 
 export default function HistoryPage() {
   const router = useRouter();
-  const { currentUser } = useIssues();
+  const { currentUser, allUsers } = useIssues();
   const PAGE_ID_FOR_THIS_FORM = 2035;
   
   const {
@@ -88,6 +110,7 @@ export default function HistoryPage() {
   const currentEmpId = currentUser?.EmployeeId || storedAuth?.employeeId || '';
 
   const [records, setRecords] = useState([]);
+  const [ppcQueueRecords, setPpcQueueRecords] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -105,7 +128,6 @@ export default function HistoryPage() {
   const isResizingRef = React.useRef(false);
   const startYRef = React.useRef(0);
   const startHeightRef = React.useRef(560);
-
   const handleResizeStart = (e) => {
     e.preventDefault();
     isResizingRef.current = true;
@@ -146,18 +168,26 @@ export default function HistoryPage() {
       setError(null);
       try {
         const viewType = isPPC || isAdmin ? 'ALL' : 'HISTORY';
-        let url = `/api/issues/list?viewType=${viewType}&employeeId=${encodeURIComponent(currentEmpId)}`;
-        if (dateRange?.from) {
-          url += `&fromDate=${format(dateRange.from, 'yyyy-MM-dd')}`;
+        const buildUrl = (requestedViewType) => {
+          const params = new URLSearchParams({
+            viewType: requestedViewType,
+            employeeId: currentEmpId,
+          });
+          if (dateRange?.from) params.set('fromDate', format(dateRange.from, 'yyyy-MM-dd'));
+          if (dateRange?.to) params.set('toDate', format(dateRange.to, 'yyyy-MM-dd'));
+          return `/api/issues/list?${params.toString()}`;
+        };
+        const requests = [fetch(buildUrl(viewType))];
+        if (isPPC || isAdmin) requests.push(fetch(buildUrl('PPC')));
+        const responses = await Promise.all(requests);
+        for (const response of responses) {
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
         }
-        if (dateRange?.to) {
-          url += `&toDate=${format(dateRange.to, 'yyyy-MM-dd')}`;
+        const [data, ppcData] = await Promise.all(responses.map((response) => response.json()));
+        if (!cancelled) {
+          setRecords(Array.isArray(data) ? data : []);
+          setPpcQueueRecords(Array.isArray(ppcData) ? ppcData : []);
         }
-
-        const r = await fetch(url);
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const data = await r.json();
-        if (!cancelled) setRecords(Array.isArray(data) ? data : []);
       } catch (err) {
         if (!cancelled) setError(err.message);
       } finally {
@@ -225,6 +255,7 @@ export default function HistoryPage() {
 
       toast.success(`Issue #${row.IssueNumber} deleted successfully`);
       setRecords((prev) => prev.filter((r) => r.Id !== row.Id));
+      setPpcQueueRecords((prev) => prev.filter((r) => r.Id !== row.Id));
     } catch (err) {
       toast.error(err.message ?? 'Failed to delete issue');
     } finally {
@@ -232,45 +263,26 @@ export default function HistoryPage() {
     }
   }
 
-  const empNormalized = currentEmpId.trim().toUpperCase();
-
-  const allInvolvedRecords = useMemo(() => {
-    if (!empNormalized) return [];
-    return records.filter((r) => {
-      const isRaised = String(r.RaisedPersonId || '').trim().toUpperCase() === empNormalized;
-      const isCreated = String(r.CreatedBy || '').toUpperCase().includes(empNormalized);
-      const isResp = String(r.ResponsibleSectionHeadId || '').toUpperCase().includes(empNormalized);
-      const isFirst = String(r.FirstLevelInformedId || '').trim().toUpperCase() === empNormalized;
-      return isRaised || isCreated || isResp || isFirst;
-    });
-  }, [records, empNormalized]);
-
-  const createdRecords = useMemo(() => {
-    if (!empNormalized) return [];
-    return records.filter((r) => String(r.CreatedBy || '').toUpperCase().includes(empNormalized));
-  }, [records, empNormalized]);
+  const allInvolvedRecords = records;
 
   const raisedRecords = useMemo(() => {
-    if (!empNormalized) return [];
-    return records.filter((r) => String(r.RaisedPersonId || '').trim().toUpperCase() === empNormalized);
-  }, [records, empNormalized]);
-
-  const responsibleRecords = useMemo(() => {
-    if (!empNormalized) return [];
-    return records.filter((r) => String(r.ResponsibleSectionHeadId || '').toUpperCase().includes(empNormalized));
-  }, [records, empNormalized]);
-
-  const ppcActiveRecords = useMemo(() => {
-    return records.filter((r) => String(r.TaskCompletionStatusByPPC || '').trim() !== 'Closed');
+    return records.filter((record) => sqlBit(record.IsRaisedByYou));
   }, [records]);
 
+  const responsibleRecords = useMemo(() => {
+    return records.filter((record) => sqlBit(record.IsResponsibleSectionHeadForYou));
+  }, [records]);
+
+  const ppcActiveRecords = useMemo(() => {
+    return ppcQueueRecords;
+  }, [ppcQueueRecords]);
+
   const tabFilteredRecords = useMemo(() => {
-    if (activeTab === 'created') return createdRecords;
     if (activeTab === 'raised') return raisedRecords;
     if (activeTab === 'responsible') return responsibleRecords;
     if (activeTab === 'ppc') return ppcActiveRecords;
     return allInvolvedRecords;
-  }, [activeTab, createdRecords, raisedRecords, responsibleRecords, ppcActiveRecords, allInvolvedRecords]);
+  }, [activeTab, raisedRecords, responsibleRecords, ppcActiveRecords, allInvolvedRecords]);
 
   const filteredRecords = useMemo(() => {
     return tabFilteredRecords.filter((row) => {
@@ -330,6 +342,7 @@ export default function HistoryPage() {
   const uniqueColumnValues = useMemo(() => {
     const map = {};
     for (const col of COLUMNS) {
+      if (col.isAttachment) continue;
       const set = new Set();
       tabFilteredRecords.forEach((r) => {
         const v = r[col.key];
@@ -409,30 +422,6 @@ export default function HistoryPage() {
           <button
             type="button"
             onClick={() => {
-              setActiveTab('created');
-              setCurrentPage(1);
-              setPageInput('1');
-            }}
-            className={cn(
-              'flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer select-none',
-              activeTab === 'created'
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'text-muted-foreground hover:bg-accent hover:text-foreground'
-            )}
-          >
-            <Send className="size-3.5" />
-            <span>Created by You</span>
-            <span className={cn(
-              'rounded-full px-1.5 py-0.2 text-[10px] font-bold',
-              activeTab === 'created' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'
-            )}>
-              {createdRecords.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
               setActiveTab('raised');
               setCurrentPage(1);
               setPageInput('1');
@@ -445,7 +434,7 @@ export default function HistoryPage() {
             )}
           >
             <UserCheck className="size-3.5" />
-            <span>Raised under You</span>
+            <span>Raised by You</span>
             <span className={cn(
               'rounded-full px-1.5 py-0.2 text-[10px] font-bold',
               activeTab === 'raised' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'
@@ -469,7 +458,7 @@ export default function HistoryPage() {
             )}
           >
             <ShieldCheck className="size-3.5" />
-            <span>Your Responsible Records</span>
+            <span>Responsible Section Head</span>
             <span className={cn(
               'rounded-full px-1.5 py-0.2 text-[10px] font-bold',
               activeTab === 'responsible' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'
@@ -526,7 +515,7 @@ export default function HistoryPage() {
           <div className="flex flex-wrap items-center gap-2.5">
             <DateRangePicker
               dateRange={dateRange}
-              onDateRangeChange={(range) => {
+              setDateRange={(range) => {
                 setDateRange(range);
                 setCurrentPage(1);
                 setPageInput('1');
@@ -588,12 +577,14 @@ export default function HistoryPage() {
                           </span>
                         </span>
 
-                        <MultiSelectFilter
-                          title={col.label}
-                          options={filterOptions}
-                          selected={selectedVals}
-                          onChange={(vals) => handleColumnFilterChange(col.key, vals)}
-                        />
+                        {!col.isAttachment && (
+                          <MultiSelectFilter
+                            title={col.label}
+                            options={filterOptions}
+                            selected={selectedVals}
+                            onChange={(vals) => handleColumnFilterChange(col.key, vals)}
+                          />
+                        )}
                       </div>
                     </th>
                   );
@@ -670,7 +661,27 @@ export default function HistoryPage() {
                         )}
                         title={col.key === 'Description' ? String(row[col.key] ?? '') : undefined}
                       >
-                        {col.isStatus ? (
+                        {col.isAttachment ? (
+                          Array.isArray(row.FormAttachments) && row.FormAttachments.length ? (
+                            <div className="flex min-w-0 flex-col items-start gap-1">
+                              {row.FormAttachments.map((file) => (
+                                <a
+                                  key={file.Id || file.FilePath}
+                                  href={file.FilePath}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title={file.FileName}
+                                  className="inline-flex max-w-56 items-center gap-1 text-primary hover:underline"
+                                >
+                                  <ExternalLink className="size-3 shrink-0" />
+                                  <span className="truncate">{file.FileName}</span>
+                                </a>
+                              ))}
+                            </div>
+                          ) : '—'
+                        ) : col.key === 'TaskCompletionStatusByHandler' ? (
+                          <HandlerStatusCell row={row} allUsers={allUsers} />
+                        ) : col.isStatus ? (
                           <StatusPill status={row[col.key] || undefined} size="sm" />
                         ) : (
                           cellValue(col, row)

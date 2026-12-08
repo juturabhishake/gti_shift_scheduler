@@ -38,7 +38,61 @@ export default async function handler(req, res) {
 
     const result = await prisma.$queryRawUnsafe(sql);
 
-    return res.status(200).json(result);
+    const recordsById = new Map();
+    const handlerMapsByIssue = new Map();
+    for (const row of Array.isArray(result) ? result : []) {
+      const {
+        FormAttachmentId,
+        FormAttachmentName,
+        FormAttachmentPath,
+        AssignedHandlerEmpId,
+        AssignedHandlerName,
+        AssignedHandlerStatus,
+        ...record
+      } = row;
+      const key = String(record.Id ?? record.IssueNumber);
+      let issue = recordsById.get(key);
+      if (!issue) {
+        issue = { ...record, FormAttachments: [], HandlerStatuses: [] };
+        recordsById.set(key, issue);
+        handlerMapsByIssue.set(key, new Map());
+      }
+      if (FormAttachmentId != null) {
+        if (!issue.FormAttachments.some((file) => String(file.Id) === String(FormAttachmentId))) {
+          issue.FormAttachments.push({
+            Id: FormAttachmentId,
+            FileName: FormAttachmentName,
+            FilePath: FormAttachmentPath,
+          });
+        }
+      }
+      if (AssignedHandlerEmpId) {
+        const handlerMap = handlerMapsByIssue.get(key);
+        const handlerKey = String(AssignedHandlerEmpId).trim().toUpperCase();
+        if (!handlerMap.has(handlerKey)) {
+          handlerMap.set(handlerKey, {
+            HandlerEmpId: String(AssignedHandlerEmpId).trim(),
+            HandlerName: AssignedHandlerName || String(AssignedHandlerEmpId).trim(),
+            Status: AssignedHandlerStatus || 'Open',
+          });
+        }
+      }
+    }
+
+    for (const [key, issue] of recordsById) {
+      const handlers = Array.from(handlerMapsByIssue.get(key).values());
+      const closedCount = handlers.filter((handler) => String(handler.Status).trim().toUpperCase() === 'CLOSED').length;
+      issue.HandlerStatuses = handlers;
+      issue.HandlerCount = handlers.length;
+      issue.HandlerClosedCount = closedCount;
+      if (handlers.length) {
+        issue.TaskCompletionStatusByHandler = closedCount === handlers.length ? 'Closed' : 'Pending';
+      } else {
+        issue.TaskCompletionStatusByHandler = '';
+      }
+    }
+
+    return res.status(200).json(Array.from(recordsById.values()));
   } catch (error) {
     console.error('Error fetching issues list:', error);
     return res.status(500).json({ error: 'Failed to fetch issues', details: error.message });

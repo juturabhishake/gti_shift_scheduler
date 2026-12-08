@@ -75,8 +75,15 @@ function dateTimeLabel(value) {
 
 function periodBetween(start, end) {
   if (!start || !end) return '';
-  const difference = Math.round((new Date(end) - new Date(start)) / 86400000);
-  return Number.isFinite(difference) ? `${difference} days` : '';
+  const toUtcDay = (value) => {
+    const match = dateValue(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return NaN;
+    return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  };
+  const startDay = toUtcDay(start);
+  const endDay = toUtcDay(end);
+  if (!Number.isFinite(startDay) || !Number.isFinite(endDay)) return '';
+  return `${Math.round((endDay - startDay) / 86400000)} days`;
 }
 
 function Field({ label, children, wide = false, hint }) {
@@ -110,6 +117,34 @@ function StatCard({ icon: Icon, label, value }) {
         <span className="block truncate text-xs font-semibold text-foreground">{value}</span>
       </span>
     </div>
+  );
+}
+
+function SaveActionButton({ feedback = 'idle', label, compact = false, className = '', ...props }) {
+  const Icon = feedback === 'loading'
+    ? Loader2
+    : feedback === 'success'
+      ? CheckCircle2
+      : feedback === 'error'
+        ? AlertTriangle
+        : Save;
+  const stateClass = feedback === 'success'
+    ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+    : feedback === 'error'
+      ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90'
+      : 'bg-primary text-primary-foreground hover:bg-primary/90';
+  const stateLabel = feedback === 'success' ? 'Saved' : feedback === 'error' ? 'Error' : label;
+  const sizeClass = compact ? 'h-8 px-2.5 text-[11px]' : 'h-9 px-3 text-xs';
+
+  return (
+    <button
+      type="button"
+      {...props}
+      className={`inline-flex ${sizeClass} items-center gap-1.5 rounded-lg font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${stateClass} ${className}`}
+    >
+      <Icon className={`size-3.5 ${feedback === 'loading' ? 'animate-spin' : ''} ${feedback === 'success' ? 'animate-pulse' : ''}`} />
+      {stateLabel}
+    </button>
   );
 }
 
@@ -320,6 +355,7 @@ function EditIssueDetailsContent() {
   const [detailsWidth, setDetailsWidth] = useState(35);
   const [isResizing, setIsResizing] = useState(false);
   const [saving, setSaving] = useState('');
+  const [saveFeedback, setSaveFeedback] = useState({});
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
   const [comment, setComment] = useState('');
@@ -330,6 +366,24 @@ function EditIssueDetailsContent() {
   const layoutRef = useRef(null);
   const commentFileRef = useRef(null);
   const attachmentFileRef = useRef(null);
+  const saveFeedbackTimers = useRef({});
+
+  useEffect(() => () => {
+    Object.values(saveFeedbackTimers.current).forEach((timer) => clearTimeout(timer));
+  }, []);
+
+  function setSaveFeedbackFor(key, feedback) {
+    clearTimeout(saveFeedbackTimers.current[key]);
+    setSaveFeedback((current) => ({ ...current, [key]: feedback }));
+    if (feedback === 'success') {
+      saveFeedbackTimers.current[key] = setTimeout(() => {
+        setSaveFeedback((current) => ({ ...current, [key]: 'idle' }));
+        delete saveFeedbackTimers.current[key];
+      }, 3000);
+    } else {
+      delete saveFeedbackTimers.current[key];
+    }
+  }
 
   useEffect(() => {
     if (isAccessLoading || !hasAccess) return;
@@ -370,6 +424,7 @@ function EditIssueDetailsContent() {
           HandlerGivenTarget: dateValue(issueData.HandlerGivenTarget),
           ActualTaskCompletionDate: dateValue(issueData.ActualTaskCompletionDate),
         };
+        normalized.TaskCompletionPeriod = periodBetween(normalized.ExpectedTargetDate, normalized.ActualTaskCompletionDate);
         setIssue(normalized);
         setOriginalHeadIds(String(normalized.ResponsibleSectionHeadId || '').split(',').map((value) => value.trim()).filter(Boolean));
         setAttachments(Array.isArray(attachmentData) ? attachmentData : []);
@@ -527,19 +582,30 @@ function EditIssueDetailsContent() {
     if (saving) return;
     const missing = fieldsRequired.filter((field) => !String(payload[field] ?? '').trim());
     if (missing.length) {
+      setSaveFeedbackFor(key, 'error');
       toast.error(`Please complete: ${missing.join(', ')}`);
       return;
     }
     setSaving(key);
+    setSaveFeedbackFor(key, 'loading');
     try {
+      const nextIssue = { ...issue, ...payload };
+      nextIssue.TaskCompletionPeriod = periodBetween(nextIssue.ExpectedTargetDate, nextIssue.ActualTaskCompletionDate);
       const response = await fetch('/api/issues/save', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...issue, ...payload, Id: issue.Id, UserTag: getUserTag() }),
+        body: JSON.stringify({ ...nextIssue, Id: issue.Id, UserTag: getUserTag() }),
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'Unable to save issue changes.');
-      setIssue((current) => ({ ...current, ...payload }));
+      setSaveFeedbackFor(key, 'success');
+      setIssue((current) => {
+        const updated = { ...current, ...payload };
+        return {
+          ...updated,
+          TaskCompletionPeriod: periodBetween(updated.ExpectedTargetDate, updated.ActualTaskCompletionDate),
+        };
+      });
       toast.success(successMessage);
       try {
         await refreshHistory();
@@ -549,6 +615,7 @@ function EditIssueDetailsContent() {
       }
       return true;
     } catch (saveError) {
+      setSaveFeedbackFor(key, 'error');
       toast.error(saveError.message || 'Unable to save changes.');
       return false;
     } finally {
@@ -743,10 +810,14 @@ function EditIssueDetailsContent() {
           </div>
         </div>
         {canEditDetails && (
-          <button type="button" onClick={saveIssueDetails} disabled={Boolean(saving) || uploading} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-2.5 text-[11px] font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
-            {saving === 'details' ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
-            Save
-          </button>
+          <SaveActionButton
+            onClick={saveIssueDetails}
+            disabled={Boolean(saving) || uploading}
+            feedback={saveFeedback.details || 'idle'}
+            label="Save"
+            compact
+            className="shrink-0"
+          />
         )}
       </div>
       <div className="@container min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
@@ -848,7 +919,7 @@ function EditIssueDetailsContent() {
   if (!hasAccess) return null;
   if (error || !issue.Id) {
     return (
-      <main className="mx-auto mt-8 max-w-lg rounded-xl border border-border bg-card p-5 text-center">
+      <main className="mx-auto mt-8 max-w-lg rounded-xl border border-border bg-card p-5 text-center [&_button]:cursor-pointer [&_button:disabled]:cursor-not-allowed">
         <AlertTriangle className="mx-auto mb-2 size-6 text-destructive" />
         <h1 className="text-sm font-semibold">Could not open this issue</h1>
         <p className="mt-1 text-xs text-muted-foreground">{error || 'Issue not found.'}</p>
@@ -858,7 +929,7 @@ function EditIssueDetailsContent() {
   }
 
   return (
-    <main className="mx-auto w-full min-w-0 space-y-3 p-2 sm:p-2">
+    <main className="mx-auto w-full min-w-0 space-y-3 p-2 sm:p-2 [&_button]:cursor-pointer [&_button:disabled]:cursor-not-allowed">
       <header className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <button type="button" onClick={() => router.push(returnPath)} aria-label="Back to issues" className="rounded-lg border border-border p-2 text-muted-foreground hover:bg-muted hover:text-foreground">
@@ -1082,7 +1153,7 @@ function EditIssueDetailsContent() {
                   <Field label="Submission Status">{canEditPpc ? <Combobox options={dropdowns.SubmissionStatus || []} value={issue.SubmissionStatus || ''} onChange={(value) => updateIssue('SubmissionStatus', value)} /> : <ReadValue value={issue.SubmissionStatus} />}</Field>
                   <Field label="Submitted At"><ReadValue value={dateTimeLabel(issue.PpcSubmittedAt || issue.ppcsubmittedat)} /></Field>
                 </div>
-                {canEditPpc && <div className="flex justify-end"><button type="button" onClick={() => saveFields('ppc', { PriorityCategory: issue.PriorityCategory, ExpectedTargetDate: dateValue(issue.ExpectedTargetDate), SubmissionStatus: issue.SubmissionStatus, TaskCompletionPeriod: issue.TaskCompletionPeriod }, 'PPC review saved.', ['PriorityCategory', 'ExpectedTargetDate', 'SubmissionStatus'])} disabled={Boolean(saving)} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">{saving === 'ppc' ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}Save PPC review</button></div>}
+                {canEditPpc && <div className="flex justify-end"><SaveActionButton onClick={() => saveFields('ppc', { PriorityCategory: issue.PriorityCategory, ExpectedTargetDate: dateValue(issue.ExpectedTargetDate), SubmissionStatus: issue.SubmissionStatus }, 'PPC review saved.', ['PriorityCategory', 'ExpectedTargetDate', 'SubmissionStatus'])} disabled={Boolean(saving)} feedback={saveFeedback.ppc || 'idle'} label="Save PPC review" /></div>}
               </section>
             )}
 
@@ -1093,9 +1164,9 @@ function EditIssueDetailsContent() {
                 <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @4xl:grid-cols-3">
                   <Field label="Handler Given Target">{canEditHandler ? <input type="date" value={dateValue(issue.HandlerGivenTarget)} onChange={(event) => updateIssue('HandlerGivenTarget', event.target.value)} className={INPUT_CLASS} /> : <ReadValue value={dateLabel(issue.HandlerGivenTarget)} />}</Field>
                   <Field label="Actual Completion Date">{canEditHandler ? <input type="date" value={dateValue(issue.ActualTaskCompletionDate)} onChange={(event) => { const actual = event.target.value; setIssue((current) => ({ ...current, ActualTaskCompletionDate: actual, TaskCompletionPeriod: periodBetween(current.ExpectedTargetDate, actual) })); }} className={INPUT_CLASS} /> : <ReadValue value={dateLabel(issue.ActualTaskCompletionDate)} />}</Field>
-                  <Field label="Completion Period"><ReadValue value={issue.TaskCompletionPeriod || periodBetween(issue.ExpectedTargetDate, issue.ActualTaskCompletionDate)} /></Field>
+                  <Field label="Completion Period"><ReadValue value={periodBetween(issue.ExpectedTargetDate, issue.ActualTaskCompletionDate)} /></Field>
                 </div>
-                {canEditHandler && <div className="flex justify-end"><button type="button" onClick={() => saveFields('handler', { HandlerGivenTarget: dateValue(issue.HandlerGivenTarget), ActualTaskCompletionDate: dateValue(issue.ActualTaskCompletionDate), TaskCompletionPeriod: issue.TaskCompletionPeriod || periodBetween(issue.ExpectedTargetDate, issue.ActualTaskCompletionDate) }, 'Handler targets saved.', ['HandlerGivenTarget', 'ActualTaskCompletionDate'])} disabled={Boolean(saving)} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">{saving === 'handler' ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}Save handler work</button></div>}
+                {canEditHandler && <div className="flex justify-end"><SaveActionButton onClick={() => saveFields('handler', { HandlerGivenTarget: dateValue(issue.HandlerGivenTarget), ActualTaskCompletionDate: dateValue(issue.ActualTaskCompletionDate) }, 'Handler targets saved.', ['HandlerGivenTarget', 'ActualTaskCompletionDate'])} disabled={Boolean(saving)} feedback={saveFeedback.handler || 'idle'} label="Save handler work" /></div>}
               </section>
             )}
 
@@ -1109,9 +1180,8 @@ function EditIssueDetailsContent() {
                       ? <Combobox options={dropdowns.TaskCompletionStatusByPPC || ['Open', 'In Progress', 'Closed', 'Terminated']} value={issue.TaskCompletionStatusByPPC || ''} onChange={(value) => updateIssue('TaskCompletionStatusByPPC', value)} />
                       : <ReadValue value={issue.TaskCompletionStatusByPPC} />}
                   </Field>
-                  <Field label="Task Completion Period"><ReadValue value={issue.TaskCompletionPeriod || periodBetween(issue.ExpectedTargetDate, issue.ActualTaskCompletionDate)} /></Field>
                 </div>
-                {canEditPpcTaskStatus && <div className="flex justify-end"><button type="button" onClick={() => saveFields('taskStatus', { TaskCompletionStatusByPPC: issue.TaskCompletionStatusByPPC, TaskCompletionPeriod: issue.TaskCompletionPeriod || periodBetween(issue.ExpectedTargetDate, issue.ActualTaskCompletionDate) }, 'PPC task status saved.')} disabled={Boolean(saving)} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">{saving === 'taskStatus' ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}Save task status</button></div>}
+                {canEditPpcTaskStatus && <div className="flex justify-end"><SaveActionButton onClick={() => saveFields('taskStatus', { TaskCompletionStatusByPPC: issue.TaskCompletionStatusByPPC }, 'PPC task status saved.')} disabled={Boolean(saving)} feedback={saveFeedback.taskStatus || 'idle'} label="Save task status" /></div>}
                 <div className="border-t border-border/70 pt-3">
                   <h3 className="mb-2 text-xs font-bold">Handler completion status</h3>
                   {assignedHeadIds.length ? <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">{assignedHeadIds.map((employeeId) => {
