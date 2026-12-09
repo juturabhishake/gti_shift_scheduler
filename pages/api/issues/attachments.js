@@ -67,7 +67,8 @@ export default async function handler(req, res) {
     }
 
     const attachmentTab = String(tab).toUpperCase();
-    if (!['FORM', 'ATTACHMENT', 'LOGS'].includes(attachmentTab)) {
+    const issueScopedTabs = ['FORM', 'PPC', 'HANDLER', 'TASK_PPC', 'TASK_HANDLER'];
+    if (![...issueScopedTabs, 'ATTACHMENT', 'LOGS'].includes(attachmentTab)) {
       return res.status(400).json({ error: 'Invalid attachment tab' });
     }
 
@@ -75,8 +76,8 @@ export default async function handler(req, res) {
     if (parsedExternalId !== null && (!Number.isSafeInteger(parsedExternalId) || parsedExternalId < 1)) {
       return res.status(400).json({ error: 'External ID must be a positive integer' });
     }
-    if (attachmentTab === 'FORM' && (!issueId || parsedExternalId !== Number(issueId))) {
-      return res.status(400).json({ error: 'Form attachments require the issue ID as external ID' });
+    if (issueScopedTabs.includes(attachmentTab) && (!issueId || parsedExternalId !== Number(issueId))) {
+      return res.status(400).json({ error: 'Section attachments require the issue ID as external ID' });
     }
     if (attachmentTab === 'LOGS' && parsedExternalId === null) {
       return res.status(400).json({ error: 'Log attachments require the comment log ID' });
@@ -159,6 +160,7 @@ export default async function handler(req, res) {
       ).catch(() => []);
 
       const attRow = existing && existing[0] ? existing[0] : null;
+      const attTab = attRow?.Tab ? String(attRow.Tab).replace(/'/g, "''") : 'ATTACHMENT';
 
       if (attRow && attRow.FilePath) {
         try {
@@ -177,8 +179,8 @@ export default async function handler(req, res) {
         const fileName = attRow?.FileName ? String(attRow.FileName).replace(/'/g, "''") : 'Attachment';
         await prisma.$queryRawUnsafe(
           `DELETE FROM dbo.tbl_IssueAttachments WHERE Id = ${cleanAttId};
-           INSERT INTO dbo.tbl_IssueLogs (MajorIssues_id, IssueNumber, LogType, FieldName, NewValue, Comment, CreatedBy, CreatedAt)
-           VALUES (${cleanId}, N'${cleanIssue}', 'ATTACHMENT', N'${fileName}', NULL, N'Deleted attachment: ${fileName}', N'${cleanUser}', GETDATE());`
+           INSERT INTO dbo.tbl_IssueLogs (MajorIssues_id, IssueNumber, LogType, FieldName, OldValue, NewValue, Comment, CreatedBy, CreatedAt)
+           VALUES (${cleanId}, N'${cleanIssue}', 'ATTACHMENT', N'${fileName}', N'${attTab}', NULL, N'Deleted attachment: ${fileName}', N'${cleanUser}', GETDATE());`
         );
       });
 

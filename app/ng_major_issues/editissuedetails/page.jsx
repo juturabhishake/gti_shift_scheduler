@@ -2,6 +2,7 @@
 
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Image from 'next/image';
 import { toast } from 'sonner';
 import {
   Activity,
@@ -35,7 +36,13 @@ import { useAccessCheck } from '@/lib/useAccessCheck';
 import { useAdminAccessCheck } from '@/lib/checkAdmin';
 import { useIssues } from '@/app/ng_major_issues/context/IssuesContext';
 import Combobox from '@/components/ng_issues/Combobox';
-import MultiSelectCombobox from '@/components/ng_issues/MultiSelectCombobox';
+import SectionAttachmentBox from '@/components/ng_issues/SectionAttachmentBox';
+import AssignedHeadsCard from '@/components/ng_issues/AssignedHeadsCard';
+import {
+  getAttachmentStage,
+  isImageAttachment,
+  sortAttachmentsByStage,
+} from '@/lib/issueAttachments';
 
 const TABS = [
   { id: 'activity', label: 'Activity', icon: Activity },
@@ -327,6 +334,9 @@ function EditIssueDetailsContent() {
   const id = encryptedId ? decryptId(encryptedId) : null;
   const from = searchParams.get('from') === 'history' ? 'history' : 'view';
   const returnPath = from === 'history' ? '/ng_major_issues/history' : '/ng_major_issues/view';
+  const detailsPath = encryptedId
+    ? `/ng_major_issues/details?id=${encodeURIComponent(encryptedId)}&from=${from}`
+    : returnPath;
   const { isLoading: isAccessLoading, hasAccess } = useAccessCheck(2034);
   const { isLoading: isAdminLoading, hasAccess: isAdmin } = useAdminAccessCheck(2034);
   const { currentUser, allUsers, dropdowns } = useIssues();
@@ -469,20 +479,22 @@ function EditIssueDetailsContent() {
   const issueDetailsComplete = Boolean(
     issue?.IssueNumber && issue?.DateRaised && issue?.TimeRaised && issue?.RaisedSection && issue?.SubSection &&
     issue?.RaisedPersonId && issue?.TypeOfRequest && issue?.Description && issue?.EffectsOn &&
-    issue?.ResponsibleSection && issue?.FirstLevelInformedId && issue?.ResponsibleSectionHeadId
+    issue?.ResponsibleSection && issue?.FirstLevelInformedId
   );
   const isPpcSubmitted = Boolean(
     issueDetailsComplete && String(issue?.SubmissionStatus || '').trim().toLowerCase() === 'submitted'
   );
+  const isPpcClosed = String(issue?.TaskCompletionStatusByPPC || '').trim().toLowerCase() === 'closed';
+  const isHandlerUnlocked = isPpcSubmitted && isPpcClosed;
   const allHandlersClosed = assignedHeadIds.length > 0 && assignedHeadIds.every((employeeId) => {
     const status = handlers.find((handler) => String(handler.HandlerEmpId || '').toUpperCase() === employeeId.toUpperCase())?.Status;
     return String(status || '').toLowerCase() === 'closed';
   });
-  const isClosed = String(issue?.TaskCompletionStatusByPPC || '').trim().toLowerCase() === 'closed' && allHandlersClosed;
+  const isClosed = isPpcClosed && allHandlersClosed;
   const canEditDetails = Boolean(isAdmin || (!isClosed && (isRaisedPerson || isPPC || isAssignedHead)));
   const canEditPpc = Boolean(isAdmin || (!isClosed && isPPC && issueDetailsComplete));
-  const canEditHandler = Boolean(isAdmin || (isPpcSubmitted && !isClosed && isAssignedHead));
   const canEditPpcTaskStatus = Boolean(isAdmin || (isPpcSubmitted && !isClosed && isPPC));
+  const canEditHandler = Boolean(isAdmin || (isHandlerUnlocked && !isClosed && isAssignedHead));
   const canUploadAttachments = Boolean(isAdmin || (isPpcSubmitted && !isClosed && (isPPC || isAssignedHead || isRaisedPerson)));
   const canPostComment = Boolean(isAdmin || (isPpcSubmitted && !isClosed));
   const ppcLockReason = isClosed
@@ -503,10 +515,11 @@ function EditIssueDetailsContent() {
           : !isPpcSubmitted
             ? issueDetailsComplete ? 'PPC review must be submitted first.' : 'Issue details must be saved first.'
             : '';
-  const handlerLockReason = ppcStatusLockReason || (!isAssignedHead ? 'Only assigned section heads or Admin can update handler work.' : '');
+  const handlerLockReason = ppcStatusLockReason ||
+    (!isPpcClosed ? 'PPC must close Task Completion Status by PPC before handler inputs unlock.' : '') ||
+    (!isAssignedHead ? 'Only assigned section heads or Admin can update handler work.' : '');
   const taskStatusLockReason = ppcStatusLockReason || (!isPPC ? 'Only PPC or Admin can update PPC task status.' : '');
   const attachmentLockReason = ppcStatusLockReason || 'You do not have permission to upload attachments.';
-  const lockedHeadIds = isAdmin ? [] : Array.from(new Set([...originalHeadIds, ...assignedHeadIds]));
 
   const sortedLogs = useMemo(
     () => [...logs].sort((a, b) => new Date(b.CreatedAt || 0) - new Date(a.CreatedAt || 0)),
@@ -541,9 +554,25 @@ function EditIssueDetailsContent() {
       : groupedLogs.filter((log) => String(log.LogType).toUpperCase() !== 'COMMENT'),
     [groupedLogs, logFilter]
   );
-  const formAttachments = useMemo(
-    () => attachments.filter((item) => String(item.Tab || '').toUpperCase() === 'FORM'),
+  const sortedAttachments = useMemo(
+    () => sortAttachmentsByStage(attachments),
     [attachments]
+  );
+  const formAttachments = useMemo(
+    () => sortedAttachments.filter((item) => String(item.Tab || '').toUpperCase() === 'FORM'),
+    [sortedAttachments]
+  );
+  const ppcAttachments = useMemo(
+    () => sortedAttachments.filter((item) => String(item.Tab || '').toUpperCase() === 'PPC'),
+    [sortedAttachments]
+  );
+  const handlerAttachments = useMemo(
+    () => sortedAttachments.filter((item) => String(item.Tab || '').toUpperCase() === 'HANDLER'),
+    [sortedAttachments]
+  );
+  const taskHandlerAttachments = useMemo(
+    () => sortedAttachments.filter((item) => String(item.Tab || '').toUpperCase() === 'TASK_HANDLER'),
+    [sortedAttachments]
   );
   const headName = (employeeId) => {
     const user = allUsers.find((item) => String(item.EmployeeId).toUpperCase() === String(employeeId).toUpperCase());
@@ -643,9 +672,52 @@ function EditIssueDetailsContent() {
         TimeRaised: timeValue(issue.TimeRaised),
       },
       'Issue details saved.',
-      ['IssueNumber', 'DateRaised', 'TimeRaised', 'RaisedSection', 'SubSection', 'RaisedPersonId', 'TypeOfRequest', 'Description', 'EffectsOn', 'ResponsibleSection', 'FirstLevelInformedId', 'ResponsibleSectionHeadId']
+      ['IssueNumber', 'DateRaised', 'TimeRaised', 'RaisedSection', 'SubSection', 'RaisedPersonId', 'TypeOfRequest', 'Description', 'EffectsOn', 'ResponsibleSection', 'FirstLevelInformedId']
     );
     if (saved && !isAdmin) setOriginalHeadIds((current) => Array.from(new Set([...current, ...allowedIds])));
+  }
+
+  function updateAssigneesDraft(nextIds) {
+    if (!canEditDetails) {
+      toast.error('You do not have permission to update assignees.');
+      return;
+    }
+    const cleanIds = nextIds.filter(Boolean);
+    const selectedNames = cleanIds.map(headName).join(', ');
+    setIssue((current) => ({
+      ...current,
+      ResponsibleSectionHeadId: cleanIds.join(', '),
+      ResponsibleSectionHeadName: selectedNames,
+    }));
+  }
+
+  function handleToggleAssignee(user, shouldAdd) {
+    const targetId = String(user?.EmployeeId || '').trim();
+    if (!targetId) return;
+    const targetKey = targetId.toUpperCase();
+    if (shouldAdd) {
+      if (String(issue?.RaisedPersonId || '').trim().toUpperCase() === targetKey) {
+        toast.error('Raised person cannot be added as a responsible section head.');
+        return;
+      }
+      if (assignedHeadIds.some((idVal) => idVal.toUpperCase() === targetKey)) return;
+      updateAssigneesDraft([...assignedHeadIds, targetId]);
+      return;
+    }
+    if (!isAdmin && originalHeadIds.some((idVal) => idVal.toUpperCase() === targetKey)) {
+      toast.error('Only administrators can remove saved assignees.');
+      return;
+    }
+    updateAssigneesDraft(assignedHeadIds.filter((idVal) => idVal.toUpperCase() !== targetKey));
+  }
+
+  function handleRemoveAssignee(empId) {
+    if (!isAdmin) {
+      toast.error('Only administrators can remove assignees.');
+      return;
+    }
+    const nextIds = assignedHeadIds.filter((idVal) => idVal.toUpperCase() !== String(empId).trim().toUpperCase());
+    updateAssigneesDraft(nextIds);
   }
 
   async function uploadFile(file, tab, externalId = null) {
@@ -711,8 +783,36 @@ function EditIssueDetailsContent() {
     }
   }
 
+  async function uploadSectionFiles(files, tab, allowed = true, denyMessage = 'You do not have permission to upload files here.') {
+    if (!files?.length) return;
+    if (!allowed) {
+      toast.error(denyMessage);
+      return;
+    }
+    setUploading(true);
+    try {
+      const externalId = tab === 'ATTACHMENT' ? null : issue.Id;
+      for (const file of files) await uploadFile(file, tab, externalId);
+      await refreshHistory();
+      toast.success('Files uploaded.');
+    } catch (uploadError) {
+      toast.error(uploadError.message || 'Unable to upload files.');
+    } finally {
+      setUploading(false);
+    }
+  }
+
   async function deleteAttachment(attachment) {
-    if (!canUploadAttachments || !window.confirm(`Delete "${attachment.FileName}"?`)) return;
+    const attTab = String(attachment?.Tab || 'ATTACHMENT').toUpperCase();
+    const canDeleteThis =
+      isAdmin ||
+      (attTab === 'FORM' && canEditDetails) ||
+      (attTab === 'PPC' && canEditPpc) ||
+      (attTab === 'HANDLER' && canEditHandler) ||
+      (attTab === 'TASK_PPC' && canEditPpcTaskStatus) ||
+      (attTab === 'TASK_HANDLER' && canEditHandler) ||
+      ((attTab === 'ATTACHMENT' || attTab === 'LOGS') && canUploadAttachments);
+    if (!canDeleteThis || !window.confirm(`Delete "${attachment.FileName}"?`)) return;
     setDeletingId(attachment.Id);
     try {
       const response = await fetch('/api/issues/attachments', {
@@ -770,8 +870,8 @@ function EditIssueDetailsContent() {
   }
 
   async function saveHandlerStatus(handler, status) {
-    if (!isAdmin && (!isPpcSubmitted || isClosed || String(handler.HandlerEmpId).toUpperCase() !== currentEmpId.toUpperCase())) {
-      toast.error('Only the assigned section head or Admin can update this status.');
+    if (!isAdmin && (!isHandlerUnlocked || isClosed || String(handler.HandlerEmpId).toUpperCase() !== currentEmpId.toUpperCase())) {
+      toast.error('Only the assigned section head (after PPC close) or Admin can update this status.');
       return;
     }
     try {
@@ -878,36 +978,83 @@ function EditIssueDetailsContent() {
               : <ReadValue value={issue.FirstLevelInformedName ? `${issue.FirstLevelInformedName} (${issue.FirstLevelInformedId || ''})` : issue.FirstLevelInformedId} />}
           </Field>
           <Field label="Responsible Section Head" wide>
-            {canEditDetails ? (
-              <MultiSelectCombobox
-                options={userOptions}
-                value={issue.ResponsibleSectionHeadId || ''}
-                lockedValues={lockedHeadIds}
-                onChange={(value, selected) => {
-                  updateIssue('ResponsibleSectionHeadId', value);
-                  updateIssue('ResponsibleSectionHeadName', selected.map((user) => user.Username || user.label || user.EmployeeId).join(', '));
-                }}
-                placeholder="Select one or more section heads"
-              />
-            ) : (
-              <ReadValue value={String(issue.ResponsibleSectionHeadId || '').split(',').map((value) => headName(value.trim())).filter(Boolean).join(', ')} multiline />
-            )}
+            <AssignedHeadsCard
+              assignedIds={assignedHeadIds}
+              lockedIds={isAdmin ? [] : originalHeadIds}
+              allUsers={allUsers}
+              handlers={handlers}
+              raisedPersonId={issue.RaisedPersonId || ''}
+              canAdd={canEditDetails}
+              canRemove={isAdmin}
+              saving={saving === 'details'}
+              onToggle={handleToggleAssignee}
+              onRemove={handleRemoveAssignee}
+            />
           </Field>
         </div>
-        <div className="border-t border-border/70 pt-3">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold">Issue Detail Files ({formAttachments.length})</span>
+        {(isAssignedHead || isPPC || isAdmin) && (
+          <div className="space-y-2 rounded-xl border border-border/80 bg-muted/20 p-2.5">
+            <p className="text-[11px] font-semibold text-foreground">Quick Task Status</p>
+            <div className="grid grid-cols-1 gap-2 @xs:grid-cols-2">
+              {isAssignedHead && (() => {
+                const myHandler = handlers.find(
+                  (item) => String(item.HandlerEmpId || '').trim().toUpperCase() === currentEmpId.toUpperCase()
+                ) || {
+                  HandlerEmpId: currentEmpId,
+                  HandlerName: headName(currentEmpId),
+                  Status: 'Open',
+                };
+                const canUpdateMyStatus = Boolean(isAdmin || (isHandlerUnlocked && !isClosed));
+                return (
+                  <Field
+                    label="Your Task Status"
+                    hint={!canUpdateMyStatus && !isClosed ? 'Unlocks after PPC closes status.' : undefined}
+                  >
+                    <Combobox
+                      options={handleLabels}
+                      value={myHandler.Status || 'Open'}
+                      disabled={!canUpdateMyStatus}
+                      onChange={(status) => saveHandlerStatus(myHandler, status)}
+                      placeholder="Update your status"
+                    />
+                  </Field>
+                );
+              })()}
+              {(isPPC || isAdmin) && (
+                <Field
+                  label="PPC Task Status"
+                  hint={!canEditPpcTaskStatus && !isClosed ? 'Submit PPC Review to update.' : undefined}
+                >
+                  <Combobox
+                    options={dropdowns.TaskCompletionStatusByPPC || handleLabels}
+                    value={issue.TaskCompletionStatusByPPC || ''}
+                    disabled={!canEditPpcTaskStatus || Boolean(saving)}
+                    onChange={(value) => {
+                      updateIssue('TaskCompletionStatusByPPC', value);
+                      if (value) {
+                        saveFields('taskStatus', { TaskCompletionStatusByPPC: value }, 'PPC task status saved.');
+                      }
+                    }}
+                    placeholder="Select PPC status"
+                  />
+                </Field>
+              )}
+            </div>
           </div>
-          {formAttachments.length ? (
-            <ul className="space-y-1">
-              {formAttachments.map((file) => (
-                <li key={file.Id} className="flex min-w-0 items-center gap-2 rounded-md bg-muted/30 px-2 py-1.5 text-[10px]">
-                  <Paperclip className="size-3 shrink-0 text-primary" />
-                  <a href={file.FilePath} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate hover:underline">{file.FileName}</a>
-                </li>
-              ))}
-            </ul>
-          ) : <p className="text-[10px] text-muted-foreground">No issue detail files uploaded.</p>}
+        )}
+        <div className="border-t border-border/70 pt-3">
+          <SectionAttachmentBox
+            title="Issue Detail Files (Optional)"
+            description="Initial report attachments (optional)."
+            files={formAttachments}
+            canUpload={canEditDetails}
+            canDelete={canEditDetails}
+            uploading={uploading}
+            deletingId={deletingId}
+            onUpload={(files) => uploadSectionFiles(files, 'FORM', canEditDetails, 'You do not have permission to attach files here.')}
+            onDelete={deleteAttachment}
+            compact
+          />
         </div>
       </div>
     </section>
@@ -932,7 +1079,7 @@ function EditIssueDetailsContent() {
     <main className="mx-auto w-full min-w-0 space-y-3 p-2 sm:p-2 [&_button]:cursor-pointer [&_button:disabled]:cursor-not-allowed">
       <header className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
-          <button type="button" onClick={() => router.push(returnPath)} aria-label="Back to issues" className="rounded-lg border border-border p-2 text-muted-foreground hover:bg-muted hover:text-foreground">
+          <button type="button" onClick={() => router.push(detailsPath)} aria-label="Back to issue details" className="rounded-lg border border-border p-2 text-muted-foreground hover:bg-muted hover:text-foreground">
             <ArrowLeft className="size-4" />
           </button>
           <div className="min-w-0">
@@ -972,10 +1119,10 @@ function EditIssueDetailsContent() {
               </button>
             ))}
           </nav>
-          <div className="@container min-h-0 flex-1 space-y-3 overflow-y-auto p-3 sm:p-4">
+          <div className={activeTab === 'activity' ? '@container flex min-h-0 flex-1 flex-col overflow-hidden p-3 sm:p-4' : '@container min-h-0 flex-1 space-y-3 overflow-y-auto p-3 sm:p-4'}>
             {activeTab === 'activity' && (
-              <section className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              <section className="flex min-h-0 flex-1 flex-col gap-3">
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="text-sm font-bold">Activity & Conversation</h2>
                     <p className="text-[10px] text-muted-foreground">Comments, issue creation, and field changes appear in the history.</p>
@@ -986,7 +1133,7 @@ function EditIssueDetailsContent() {
                     ))}
                   </div>
                 </div>
-                <div className="rounded-xl border border-border bg-background/70 p-3">
+                <div className="shrink-0 rounded-xl border border-border bg-background/70 p-3">
                     {!canPostComment && <p className="mb-2 flex items-center gap-1.5 text-[10px] text-amber-700 dark:text-amber-300"><AlertTriangle className="size-3.5" />{ppcStatusLockReason || 'Work notes are unavailable for this issue.'}</p>}
                     <textarea value={comment} onChange={(event) => setComment(event.target.value)} disabled={!canPostComment || postingComment || Boolean(commentLogId)} rows={3} placeholder="Write a comment or attach files…" className="w-full resize-y rounded-lg border border-border bg-card p-2.5 text-xs outline-none focus:border-primary disabled:opacity-60" />
                     <input ref={commentFileRef} type="file" multiple className="hidden" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.gif,.webp,.bmp" disabled={!canPostComment || postingComment} onChange={(event) => selectFiles(event, setCommentFiles, true)} />
@@ -1000,9 +1147,9 @@ function EditIssueDetailsContent() {
                     </div>
                     )}
                   </div>
-                <div className="space-y-2">
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1 max-lg:max-h-[55dvh]">
                   {shownLogs.length ? (
-                    <div className="relative max-h-[45dvh] space-y-3 overflow-y-auto overscroll-contain pl-6 pr-1 before:absolute before:bottom-3 before:left-2.5 before:top-3 before:w-0.5 before:bg-border/60 lg:max-h-none lg:overflow-visible lg:pr-0">
+                    <div className="relative space-y-3 pl-6 pr-1 before:absolute before:bottom-3 before:left-2.5 before:top-3 before:w-0.5 before:bg-border/60">
                       {shownLogs.map((log) => {
                         const logType = String(log.LogType || 'ACTIVITY').toUpperCase();
                         const isComment = logType === 'COMMENT';
@@ -1013,9 +1160,16 @@ function EditIssueDetailsContent() {
                         const linkedFiles = isComment
                           ? attachments.filter((file) => String(file.Tab || '').toUpperCase() === 'LOGS' && Number(file.External_Id) === Number(log.Id))
                           : [];
+                        const linkedImages = linkedFiles.filter(isImageAttachment);
+                        const linkedOtherFiles = linkedFiles.filter((file) => !isImageAttachment(file));
                         const attachment = logType === 'ATTACHMENT'
                           ? attachments.find((file) => file.FilePath === log.NewValue || file.FileName === log.FieldName)
                           : null;
+                        const isAttachmentDeleted = logType === 'ATTACHMENT' && /delete/i.test(`${log.Comment || ''} ${log.FieldName || ''}`);
+                        const attachmentStageTab = logType === 'ATTACHMENT' ? (log.OldValue || attachment?.Tab || '') : '';
+                        const attachmentStage = attachmentStageTab ? getAttachmentStage(attachmentStageTab) : null;
+                        const attachmentUrl = logType === 'ATTACHMENT' && !isAttachmentDeleted ? (log.NewValue || attachment?.FilePath || '') : '';
+                        const attachmentIsImage = Boolean(attachmentUrl && isImageAttachment(attachment || attachmentUrl));
                         const typeColor = isComment
                           ? 'border-blue-500/20 bg-blue-500/10 text-blue-600 dark:text-blue-400'
                           : isFieldChange
@@ -1064,7 +1218,10 @@ function EditIssueDetailsContent() {
                                     {actor.employeeId && <span className="font-mono text-[9px] text-muted-foreground">{actor.employeeId}</span>}
                                   </div>
                                 </div>
-                                <div className="flex shrink-0 items-center gap-2">
+                                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                                  {attachmentStage && (
+                                    <span className={`rounded-full border px-2 py-0.5 text-[9px] font-semibold ${attachmentStage.badgeClass}`}>{attachmentStage.label}</span>
+                                  )}
                                   <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${typeColor}`}>{logType}</span>
                                   <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground"><Clock3 className="size-3" />{dateTimeLabel(log.CreatedAt)}</span>
                                 </div>
@@ -1125,13 +1282,35 @@ function EditIssueDetailsContent() {
                                 </div>
                               )}
                               {plainText && <p className="whitespace-pre-wrap break-words pt-1 text-xs leading-relaxed text-foreground">{plainText}</p>}
-                              {linkedFiles.length > 0 && (
-                                <div className="flex flex-wrap gap-1.5">
-                                  {linkedFiles.map((file) => <a key={file.Id} href={file.FilePath} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border bg-card px-2 py-1.5 text-[10px] hover:text-primary"><Paperclip className="size-3 shrink-0" /><span className="max-w-48 truncate">{file.FileName}</span></a>)}
+                              {linkedImages.length > 0 && (
+                                <div className="flex flex-wrap gap-2 pt-1">
+                                  {linkedImages.map((file) => (
+                                    <a key={file.Id} href={file.FilePath} target="_blank" rel="noopener noreferrer" title={file.FileName} className="block overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-primary/50">
+                                      <Image src={file.FilePath} alt={file.FileName || 'Comment image'} width={160} height={112} unoptimized className="h-16 w-24 object-cover" />
+                                    </a>
+                                  ))}
                                 </div>
                               )}
-                              {logType === 'ATTACHMENT' && attachment && (
-                                <a href={attachment.FilePath} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2 py-1.5 text-[10px] hover:text-primary"><Paperclip className="size-3" />{attachment.FileName}</a>
+                              {linkedOtherFiles.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5 pt-1">
+                                  {linkedOtherFiles.map((file) => (
+                                    <a key={file.Id} href={file.FilePath} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border bg-card px-2 py-1.5 text-[10px] hover:border-primary/40 hover:text-primary">
+                                      <Paperclip className="size-3 shrink-0" />
+                                      <span className="max-w-48 truncate">{file.FileName}</span>
+                                    </a>
+                                  ))}
+                                </div>
+                              )}
+                              {attachmentIsImage && attachmentUrl && (
+                                <a href={attachmentUrl} target="_blank" rel="noopener noreferrer" title={log.FieldName || 'Attachment image'} className="block w-fit overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-primary/50">
+                                  <Image src={attachmentUrl} alt={log.FieldName || 'Attachment image'} width={160} height={112} unoptimized className="h-16 w-24 object-cover" />
+                                </a>
+                              )}
+                              {!attachmentIsImage && attachmentUrl && (
+                                <a href={attachmentUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2 py-1.5 text-[10px] hover:border-primary/40 hover:text-primary">
+                                  <Paperclip className="size-3 shrink-0" />
+                                  <span>{attachment?.FileName || log.FieldName || 'Open attachment'}</span>
+                                </a>
                               )}
                             </div>
                           </article>
@@ -1153,6 +1332,17 @@ function EditIssueDetailsContent() {
                   <Field label="Submission Status">{canEditPpc ? <Combobox options={dropdowns.SubmissionStatus || []} value={issue.SubmissionStatus || ''} onChange={(value) => updateIssue('SubmissionStatus', value)} /> : <ReadValue value={issue.SubmissionStatus} />}</Field>
                   <Field label="Submitted At"><ReadValue value={dateTimeLabel(issue.PpcSubmittedAt || issue.ppcsubmittedat)} /></Field>
                 </div>
+                <SectionAttachmentBox
+                  title="Investigation Attachments (Optional)"
+                  description="Optional files attached by PPC during investigation."
+                  files={ppcAttachments}
+                  canUpload={canEditPpc}
+                  canDelete={canEditPpc}
+                  uploading={uploading}
+                  deletingId={deletingId}
+                  onUpload={(files) => uploadSectionFiles(files, 'PPC', canEditPpc, ppcLockReason)}
+                  onDelete={deleteAttachment}
+                />
                 {canEditPpc && <div className="flex justify-end"><SaveActionButton onClick={() => saveFields('ppc', { PriorityCategory: issue.PriorityCategory, ExpectedTargetDate: dateValue(issue.ExpectedTargetDate), SubmissionStatus: issue.SubmissionStatus }, 'PPC review saved.', ['PriorityCategory', 'ExpectedTargetDate', 'SubmissionStatus'])} disabled={Boolean(saving)} feedback={saveFeedback.ppc || 'idle'} label="Save PPC review" /></div>}
               </section>
             )}
@@ -1166,29 +1356,58 @@ function EditIssueDetailsContent() {
                   <Field label="Actual Completion Date">{canEditHandler ? <input type="date" value={dateValue(issue.ActualTaskCompletionDate)} onChange={(event) => { const actual = event.target.value; setIssue((current) => ({ ...current, ActualTaskCompletionDate: actual, TaskCompletionPeriod: periodBetween(current.ExpectedTargetDate, actual) })); }} className={INPUT_CLASS} /> : <ReadValue value={dateLabel(issue.ActualTaskCompletionDate)} />}</Field>
                   <Field label="Completion Period"><ReadValue value={periodBetween(issue.ExpectedTargetDate, issue.ActualTaskCompletionDate)} /></Field>
                 </div>
+                <SectionAttachmentBox
+                  title="Action Taken Attachments (Optional)"
+                  description="Optional files attached by handlers showing action taken."
+                  files={handlerAttachments}
+                  canUpload={canEditHandler}
+                  canDelete={canEditHandler}
+                  uploading={uploading}
+                  deletingId={deletingId}
+                  onUpload={(files) => uploadSectionFiles(files, 'HANDLER', canEditHandler, handlerLockReason)}
+                  onDelete={deleteAttachment}
+                />
                 {canEditHandler && <div className="flex justify-end"><SaveActionButton onClick={() => saveFields('handler', { HandlerGivenTarget: dateValue(issue.HandlerGivenTarget), ActualTaskCompletionDate: dateValue(issue.ActualTaskCompletionDate) }, 'Handler targets saved.', ['HandlerGivenTarget', 'ActualTaskCompletionDate'])} disabled={Boolean(saving)} feedback={saveFeedback.handler || 'idle'} label="Save handler work" /></div>}
               </section>
             )}
 
             {activeTab === 'taskStatus' && (
-              <section className="space-y-3">
-                <div className="flex items-center gap-2"><span className="flex size-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600"><CheckCircle2 className="size-4" /></span><div><h2 className="text-sm font-bold">Task Completion Status</h2><p className="text-[10px] text-muted-foreground">PPC status and handler completion statuses.</p></div></div>
+              <section className="space-y-4">
+                <div className="flex items-center gap-2"><span className="flex size-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600"><CheckCircle2 className="size-4" /></span><div><h2 className="text-sm font-bold">Task Completion Status</h2><p className="text-[10px] text-muted-foreground">PPC status closes first, then assigned handlers update their status and verification files.</p></div></div>
                 {!canEditPpcTaskStatus && !isAdmin && <p className="flex items-center gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-2.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3.5 shrink-0" />{taskStatusLockReason}</p>}
                 <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @4xl:grid-cols-3">
                   <Field label="Task Completion Status by PPC">
                     {canEditPpcTaskStatus
-                      ? <Combobox options={dropdowns.TaskCompletionStatusByPPC || ['Open', 'In Progress', 'Closed', 'Terminated']} value={issue.TaskCompletionStatusByPPC || ''} onChange={(value) => updateIssue('TaskCompletionStatusByPPC', value)} />
+                      ? <Combobox options={dropdowns.TaskCompletionStatusByPPC || handleLabels} value={issue.TaskCompletionStatusByPPC || ''} disabled={Boolean(saving)} onChange={(value) => { updateIssue('TaskCompletionStatusByPPC', value); if (value) saveFields('taskStatus', { TaskCompletionStatusByPPC: value }, 'PPC task status saved.'); }} />
                       : <ReadValue value={issue.TaskCompletionStatusByPPC} />}
                   </Field>
                 </div>
-                {canEditPpcTaskStatus && <div className="flex justify-end"><SaveActionButton onClick={() => saveFields('taskStatus', { TaskCompletionStatusByPPC: issue.TaskCompletionStatusByPPC }, 'PPC task status saved.')} disabled={Boolean(saving)} feedback={saveFeedback.taskStatus || 'idle'} label="Save task status" /></div>}
-                <div className="border-t border-border/70 pt-3">
-                  <h3 className="mb-2 text-xs font-bold">Handler completion status</h3>
+                <div className="space-y-3 border-t border-border/70 pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold">Handler completion status</h3>
+                    {!isHandlerUnlocked && !isAdmin && (
+                      <span className="text-[10px] text-amber-700 dark:text-amber-300">
+                        Unlocks once PPC closes Task Completion Status
+                      </span>
+                    )}
+                  </div>
                   {assignedHeadIds.length ? <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">{assignedHeadIds.map((employeeId) => {
                     const handler = handlers.find((item) => String(item.HandlerEmpId || '').toUpperCase() === employeeId.toUpperCase()) || { HandlerEmpId: employeeId, HandlerName: headName(employeeId), Status: 'Open' };
-                    const canUpdate = isAdmin || (isPpcSubmitted && !isClosed && String(employeeId).toUpperCase() === currentEmpId.toUpperCase());
+                    const canUpdate = isAdmin || (isHandlerUnlocked && !isClosed && String(employeeId).toUpperCase() === currentEmpId.toUpperCase());
                     return <div key={employeeId} className="rounded-lg border border-border/70 bg-background/60 p-2.5"><div className="mb-2 flex items-center justify-between gap-2"><span className="min-w-0 truncate text-xs font-semibold">{headName(employeeId)}</span><span className="rounded-full bg-muted px-2 py-0.5 text-[9px]">{handler.Status || 'Open'}</span></div>{canUpdate ? <Combobox options={handleLabels} value={handler.Status || 'Open'} onChange={(status) => saveHandlerStatus(handler, status)} placeholder="Update status" /> : <p className="text-[10px] text-muted-foreground">{employeeId}</p>}</div>;
                   })}</div> : <p className="text-xs text-muted-foreground">No handlers are assigned.</p>}
+                  <SectionAttachmentBox
+                    title="Verification Attachments (Optional)"
+                    description="Optional verification files uploaded by assigned persons."
+                    files={taskHandlerAttachments}
+                    canUpload={canEditHandler}
+                    canDelete={canEditHandler}
+                    uploading={uploading}
+                    deletingId={deletingId}
+                    onUpload={(files) => uploadSectionFiles(files, 'TASK_HANDLER', canEditHandler, handlerLockReason)}
+                    onDelete={deleteAttachment}
+                    compact
+                  />
                 </div>
               </section>
             )}
@@ -1196,11 +1415,33 @@ function EditIssueDetailsContent() {
             {activeTab === 'attachments' && (
               <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2"><span className="flex size-8 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-600"><Paperclip className="size-4" /></span><div><h2 className="text-sm font-bold">All Attachments ({attachments.length})</h2><p className="text-[10px] text-muted-foreground">Files from Issue Details, attachments, and comments.</p></div></div>
+                  <div className="flex items-center gap-2"><span className="flex size-8 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-600"><Paperclip className="size-4" /></span><div><h2 className="text-sm font-bold">All Attachments ({sortedAttachments.length})</h2><p className="text-[10px] text-muted-foreground">Ordered by Initial Report, Investigation, Action Taken, Verification, then general files and logs.</p></div></div>
                   {canUploadAttachments && <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-2.5 text-[10px] font-semibold text-primary-foreground hover:bg-primary/90">{uploading ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}Upload files<input ref={attachmentFileRef} type="file" multiple className="hidden" disabled={uploading} onChange={uploadAttachments} /></label>}
                 </div>
                 {!canUploadAttachments && !isAdmin && <p className="flex items-center gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-2.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3.5 shrink-0" />{attachmentLockReason}</p>}
-                {attachments.length ? <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">{attachments.map((file) => <article key={file.Id} className="flex min-w-0 items-center gap-2 rounded-lg border border-border/70 bg-background/60 p-2.5"><span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><FileText className="size-4" /></span><div className="min-w-0 flex-1"><a href={file.FilePath} target="_blank" rel="noopener noreferrer" className="block truncate text-xs font-semibold hover:text-primary">{file.FileName}</a><p className="mt-0.5 truncate text-[9px] text-muted-foreground">{file.Tab || 'ATTACHMENT'} · {file.CreatedBy || '—'} · {dateTimeLabel(file.CreatedAt)}</p></div>{canUploadAttachments && <button type="button" onClick={() => deleteAttachment(file)} disabled={deletingId === file.Id} aria-label={`Delete ${file.FileName}`} className="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50">{deletingId === file.Id ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}</button>}</article>)}</div> : <p className="rounded-xl border border-dashed border-border px-3 py-8 text-center text-xs text-muted-foreground">No attachments have been uploaded.</p>}
+                {sortedAttachments.length ? <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">{sortedAttachments.map((file) => {
+                  const stage = getAttachmentStage(file.Tab);
+                  const isImg = isImageAttachment(file);
+                  return (
+                    <article key={file.Id} className="flex min-w-0 items-center gap-2.5 rounded-lg border border-border/70 bg-background/60 p-2.5">
+                      {isImg ? (
+                        <a href={file.FilePath} target="_blank" rel="noopener noreferrer" className="shrink-0 overflow-hidden rounded-md border border-border/70">
+                          <Image src={file.FilePath} alt={file.FileName} width={80} height={80} unoptimized className="size-10 object-cover" />
+                        </a>
+                      ) : (
+                        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><FileText className="size-4" /></span>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="mb-0.5 flex items-center gap-1.5">
+                          <span className={`inline-flex rounded-full border px-1.5 py-0.2 text-[9px] font-semibold ${stage.badgeClass}`}>{stage.label}</span>
+                        </div>
+                        <a href={file.FilePath} target="_blank" rel="noopener noreferrer" className="block truncate text-xs font-semibold hover:text-primary">{file.FileName}</a>
+                        <p className="mt-0.5 truncate text-[9px] text-muted-foreground">{file.CreatedBy || '—'} · {dateTimeLabel(file.CreatedAt)}</p>
+                      </div>
+                      {canUploadAttachments && <button type="button" onClick={() => deleteAttachment(file)} disabled={deletingId === file.Id} aria-label={`Delete ${file.FileName}`} className="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50">{deletingId === file.Id ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}</button>}
+                    </article>
+                  );
+                })}</div> : <p className="rounded-xl border border-dashed border-border px-3 py-8 text-center text-xs text-muted-foreground">No attachments have been uploaded.</p>}
               </section>
             )}
 

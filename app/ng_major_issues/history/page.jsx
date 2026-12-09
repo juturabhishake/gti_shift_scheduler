@@ -9,7 +9,6 @@ import {
   ArrowDown,
   RotateCcw,
   ExternalLink,
-  User,
   ChevronsLeft,
   ChevronLeft,
   ChevronRight,
@@ -116,7 +115,8 @@ export default function HistoryPage() {
 
   const [records, setRecords] = useState([]);
   const [ppcQueueRecords, setPpcQueueRecords] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [error, setError] = useState(null);
 
   const [activeTab, setActiveTab] = useState(isPPC ? 'ppc' : 'all');
@@ -196,7 +196,10 @@ export default function HistoryPage() {
       } catch (err) {
         if (!cancelled) setError(err.message);
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setHasLoadedOnce(true);
+        }
       }
     }
 
@@ -358,21 +361,18 @@ export default function HistoryPage() {
     return map;
   }, [tabFilteredRecords]);
 
-  if (!currentUser?.EmployeeId && !storedAuth?.employeeId) {
+  if (isAccessLoading || !currentEmpId || (!hasLoadedOnce && loading)) {
     return (
-      <div className="flex flex-1 items-center justify-center min-h-[420px] rounded-2xl border border-border/80 bg-card/60 backdrop-blur-xl p-8">
+      <div className="flex min-h-[60vh] flex-1 items-center justify-center p-8">
         <div className="flex flex-col items-center gap-3 text-center">
-          <div className="size-12 rounded-2xl bg-amber-500/10 text-amber-500 flex items-center justify-center">
-            <User className="size-6" />
-          </div>
-          <h2 className="text-lg font-bold text-foreground">Logged-in User Required</h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Please log in to your account to view your assigned and raised records.
-          </p>
+          <Loader2 className="size-10 animate-spin text-primary" />
+          <p className="text-xs font-medium text-muted-foreground">Loading your records...</p>
         </div>
       </div>
     );
   }
+
+  if (!hasAccess) return null;
 
   const activeFiltersCount =
     (globalSearch ? 1 : 0) +

@@ -9,6 +9,8 @@ import {
   Activity,
   CalendarDays,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Circle,
   CircleX,
   ClipboardList,
@@ -16,6 +18,7 @@ import {
   History,
   Image as ImageIcon,
   Loader2,
+  Maximize2,
   MessageSquareText,
   Paperclip,
   Pencil,
@@ -29,6 +32,12 @@ import {
 import { decryptId, encryptId } from '@/lib/crypto';
 import { useAccessCheck } from '@/lib/useAccessCheck';
 import { useIssues } from '@/app/ng_major_issues/context/IssuesContext';
+import {
+  formatBadgeDateTime,
+  getAttachmentStage,
+  isImageAttachment,
+  sortAttachmentsByStage,
+} from '@/lib/issueAttachments';
 
 const TABS = ['Overview', 'Assignments', 'Activity', 'Attachments', 'Images'];
 const LOG_FILTERS = [
@@ -53,12 +62,6 @@ function formatDateTime(value) {
   if (!value) return '—';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
-}
-
-function fileIsImage(file) {
-  const type = String(file.FileType || '').toLowerCase();
-  const name = String(file.FileName || file.FilePath || '').toLowerCase();
-  return Boolean(file.FilePath) && (type.startsWith('image/') || /\.(avif|bmp|gif|heic|heif|jfif|jpe?g|png|svg|tiff?|webp)$/.test(name));
 }
 
 function formatFileSize(size) {
@@ -102,6 +105,7 @@ function IssueDetailsContent() {
   const [logFilter, setLogFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const imageStripRef = useRef(null);
 
   useEffect(() => {
     if (isAccessLoading || !hasAccess) return;
@@ -155,10 +159,10 @@ function IssueDetailsContent() {
   }, [hasAccess, id, isAccessLoading, returnPath, router]);
 
   const sortedAttachments = useMemo(
-    () => [...attachments].sort((a, b) => new Date(a.CreatedAt || 0) - new Date(b.CreatedAt || 0)),
+    () => sortAttachmentsByStage(attachments),
     [attachments]
   );
-  const images = useMemo(() => sortedAttachments.filter(fileIsImage), [sortedAttachments]);
+  const images = useMemo(() => sortedAttachments.filter(isImageAttachment), [sortedAttachments]);
   const assignments = useMemo(() => {
     const assignedIds = String(record?.ResponsibleSectionHeadId || '')
       .split(',')
@@ -202,14 +206,14 @@ function IssueDetailsContent() {
       detail: record?.SubmissionStatus || 'Awaiting review',
     },
     {
-      label: 'Handler Tasks',
-      state: allHandlersClosed ? 'complete' : ppcSubmission === 'submitted' ? 'active' : 'pending',
-      detail: `${assignments.filter((handler) => String(handler.status).toLowerCase() === 'closed').length}/${assignments.length} closed`,
+      label: 'PPC Close',
+      state: ppcTaskStatus === 'closed' ? 'complete' : ppcSubmission === 'submitted' ? 'active' : 'pending',
+      detail: record?.TaskCompletionStatusByPPC || 'Pending',
     },
     {
-      label: 'PPC Close',
-      state: ppcTaskStatus === 'closed' ? 'complete' : allHandlersClosed ? 'active' : 'pending',
-      detail: record?.TaskCompletionStatusByPPC || 'Pending',
+      label: 'Handler Tasks',
+      state: allHandlersClosed ? 'complete' : ppcSubmission === 'submitted' && ppcTaskStatus === 'closed' ? 'active' : 'pending',
+      detail: `${assignments.filter((handler) => String(handler.status).toLowerCase() === 'closed').length}/${assignments.length} closed`,
     },
     {
       label: 'Issue Closed',
@@ -330,19 +334,55 @@ function IssueDetailsContent() {
             <ProgressTracker steps={progressSteps} rejected={ppcSubmission === 'rejected'} handlers={assignments} />
 
             <section className="rounded-lg border border-border bg-card p-2">
-              <div className="mb-1.5 flex items-center justify-between">
+              <div className="mb-2 flex items-center justify-between">
                 <h3 className="flex items-center gap-1.5 text-sm font-semibold"><ImageIcon className="size-4 text-primary" />Image History ({images.length})</h3>
-                <button type="button" onClick={() => setActiveTab('Images')} className="text-xs font-semibold text-primary hover:underline">View all</button>
+                <button type="button" onClick={() => setActiveTab('Images')} className="text-xs font-semibold text-primary hover:underline">View All</button>
               </div>
               {images.length ? (
-                <div className="flex snap-x gap-2 overflow-x-auto pb-2">
-                  {images.map((image) => (
-                    <a key={image.Id || image.FilePath} href={image.FilePath} target="_blank" rel="noopener noreferrer" className="w-40 shrink-0 snap-start overflow-hidden rounded-md border border-border bg-background sm:w-48">
-                      <Image src={image.FilePath} alt={image.FileName || 'Issue image'} width={320} height={180} unoptimized className="h-24 w-full border-b border-border object-cover sm:h-28" />
-                      <span className="block truncate px-2 py-1.5 text-xs font-medium">{image.FileName || 'Image'}</span>
-                      <span className="block px-2 pb-1.5 text-[10px] text-muted-foreground">{formatDateTime(image.CreatedAt)}</span>
-                    </a>
-                  ))}
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label="Scroll image history left"
+                    onClick={() => imageStripRef.current?.scrollBy({ left: -240, behavior: 'smooth' })}
+                    className="hidden size-7 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground sm:flex"
+                  >
+                    <ChevronLeft className="size-4" />
+                  </button>
+                  <div ref={imageStripRef} className="flex min-w-0 flex-1 snap-x gap-2.5 overflow-x-auto pb-1">
+                    {images.map((image) => {
+                      const stage = getAttachmentStage(image.Tab);
+                      return (
+                        <a
+                          key={image.Id || image.FilePath}
+                          href={image.FilePath}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group w-40 shrink-0 snap-start overflow-hidden rounded-lg border border-border bg-background p-1.5 transition-colors hover:border-primary/50 sm:w-44"
+                        >
+                          <div className="relative overflow-hidden rounded-md border border-border/60 bg-muted">
+                            <Image src={image.FilePath} alt={image.FileName || 'Issue image'} width={320} height={180} unoptimized className="h-24 w-full object-cover transition-transform duration-200 group-hover:scale-105" />
+                            <span className="absolute right-1 top-1 flex size-5 items-center justify-center rounded bg-background/85 text-foreground shadow-sm">
+                              <Maximize2 className="size-3" />
+                            </span>
+                          </div>
+                          <div className="mt-1.5 flex flex-col items-center gap-1 text-center">
+                            <span className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-0.5 text-[10px] font-semibold ${stage.badgeClass}`}>
+                              {stage.label}
+                            </span>
+                            <span className="text-[10px] text-muted-foreground">{formatBadgeDateTime(image.CreatedAt)}</span>
+                          </div>
+                        </a>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Scroll image history right"
+                    onClick={() => imageStripRef.current?.scrollBy({ left: 240, behavior: 'smooth' })}
+                    className="hidden size-7 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground sm:flex"
+                  >
+                    <ChevronRight className="size-4" />
+                  </button>
                 </div>
               ) : <EmptyState>No images uploaded.</EmptyState>}
             </section>
@@ -396,9 +436,38 @@ function IssueDetailsContent() {
       )}
       {activeTab === 'Attachments' && <section className="rounded-lg border border-border bg-card p-2 sm:p-3"><h3 className="mb-2 text-sm font-semibold">Attachments ({attachments.length})</h3><AttachmentTable files={sortedAttachments} /></section>}
       {activeTab === 'Images' && (
-        <section className="rounded-lg border border-border bg-card p-2">
+        <section className="rounded-lg border border-border bg-card p-2 sm:p-3">
           <h3 className="mb-2 text-sm font-semibold">Image History ({images.length})</h3>
-          {images.length ? <div className="flex snap-x gap-2 overflow-x-auto pb-2">{images.map((image) => <a key={image.Id || image.FilePath} href={image.FilePath} target="_blank" rel="noopener noreferrer" className="w-48 shrink-0 snap-start overflow-hidden rounded-md border border-border bg-background sm:w-56"><Image src={image.FilePath} alt={image.FileName || 'Issue image'} width={400} height={240} unoptimized className="h-32 w-full border-b border-border object-cover sm:h-40" /><div className="p-2"><p className="truncate text-xs font-medium">{image.FileName || 'Image'}</p><p className="text-[10px] text-muted-foreground">{formatDateTime(image.CreatedAt)}</p></div></a>)}</div> : <EmptyState>No images uploaded.</EmptyState>}
+          {images.length ? (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+              {images.map((image) => {
+                const stage = getAttachmentStage(image.Tab);
+                return (
+                  <a
+                    key={image.Id || image.FilePath}
+                    href={image.FilePath}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group overflow-hidden rounded-lg border border-border bg-background p-1.5 transition-colors hover:border-primary/50"
+                  >
+                    <div className="relative overflow-hidden rounded-md border border-border/60 bg-muted">
+                      <Image src={image.FilePath} alt={image.FileName || 'Issue image'} width={400} height={240} unoptimized className="h-32 w-full object-cover transition-transform duration-200 group-hover:scale-105 sm:h-36" />
+                      <span className="absolute right-1.5 top-1.5 flex size-6 items-center justify-center rounded bg-background/85 text-foreground shadow-sm">
+                        <Maximize2 className="size-3.5" />
+                      </span>
+                    </div>
+                    <div className="mt-2 flex flex-col items-center gap-1 text-center">
+                      <span className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-0.5 text-[10px] font-semibold ${stage.badgeClass}`}>
+                        {stage.label}
+                      </span>
+                      <span className="w-full truncate text-[11px] font-medium text-foreground">{image.FileName || 'Image'}</span>
+                      <span className="text-[10px] text-muted-foreground">{formatBadgeDateTime(image.CreatedAt)}</span>
+                    </div>
+                  </a>
+                );
+              })}
+            </div>
+          ) : <EmptyState>No images uploaded.</EmptyState>}
         </section>
       )}
     </main>
@@ -567,13 +636,14 @@ function AttachmentTable({ files }) {
   if (!files.length) return <div className="flex min-h-[200px] items-center justify-center"><EmptyState>No attachments uploaded.</EmptyState></div>;
   return (
     <div className="min-h-[200px] max-h-[360px] overflow-auto overscroll-contain">
-      <table className="w-full min-w-[480px] border-separate border-spacing-0 text-left text-[11px]">
-        <thead className="text-muted-foreground"><tr><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">File Name</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Type</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Size</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Uploaded By</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Date</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5" /></tr></thead>
+      <table className="w-full min-w-[540px] border-separate border-spacing-0 text-left text-[11px]">
+        <thead className="text-muted-foreground"><tr><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Stage</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">File Name</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Type</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Size</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Uploaded By</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Date</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5" /></tr></thead>
         <tbody className="divide-y divide-border/60">
           {files.map((file, index) => {
             const name = file.FileName || file.FilePath?.split('/').pop() || 'Attachment';
             const type = file.FileType || name.split('.').pop()?.toUpperCase() || 'File';
-            return <tr key={file.Id || file.FilePath || index}><td className="max-w-40 truncate px-1.5 py-2 font-medium" title={name}>{name}</td><td className="px-1.5 py-2">{type}</td><td className="whitespace-nowrap px-1.5 py-2">{formatFileSize(file.FileSize)}</td><td className="px-1.5 py-2">{file.CreatedBy || '—'}</td><td className="whitespace-nowrap px-1.5 py-2">{formatDate(file.CreatedAt)}</td><td className="px-1.5 py-2">{file.FilePath && <a href={file.FilePath} target="_blank" rel="noopener noreferrer" aria-label={`Open ${name}`} className="text-primary hover:underline"><ExternalLink className="size-3.5" /></a>}</td></tr>;
+            const stage = getAttachmentStage(file.Tab);
+            return <tr key={file.Id || file.FilePath || index}><td className="whitespace-nowrap px-1.5 py-2"><span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${stage.badgeClass}`}>{stage.label}</span></td><td className="max-w-40 truncate px-1.5 py-2 font-medium" title={name}>{name}</td><td className="px-1.5 py-2">{type}</td><td className="whitespace-nowrap px-1.5 py-2">{formatFileSize(file.FileSize)}</td><td className="px-1.5 py-2">{file.CreatedBy || '—'}</td><td className="whitespace-nowrap px-1.5 py-2">{formatDate(file.CreatedAt)}</td><td className="px-1.5 py-2">{file.FilePath && <a href={file.FilePath} target="_blank" rel="noopener noreferrer" aria-label={`Open ${name}`} className="text-primary hover:underline"><ExternalLink className="size-3.5" /></a>}</td></tr>;
           })}
         </tbody>
       </table>
@@ -586,7 +656,6 @@ function ActivityList({ logs, attachments = [] }) {
   return (
     <ol className="space-y-0.5">
       {logs.map((log, index) => {
-        const imagePath = log.NewValue && /\.(avif|bmp|gif|heic|heif|jpe?g|png|svg|tiff?|webp)(\?.*)?$/i.test(log.NewValue) ? log.NewValue : '';
         const type = String(log.LogType || '').toUpperCase();
         const commentAttachments = type === 'COMMENT'
           ? attachments.filter(
@@ -595,7 +664,16 @@ function ActivityList({ logs, attachments = [] }) {
                 Number(attachment.External_Id) === Number(log.Id)
             )
           : [];
+        const commentImages = commentAttachments.filter(isImageAttachment);
+        const commentOtherFiles = commentAttachments.filter((file) => !isImageAttachment(file));
+        const matchedAttachment = type === 'ATTACHMENT'
+          ? attachments.find((file) => file.FilePath === log.NewValue || file.FileName === log.FieldName)
+          : null;
+        const attachmentStageTab = log.OldValue || matchedAttachment?.Tab || '';
+        const attachmentStage = attachmentStageTab ? getAttachmentStage(attachmentStageTab) : null;
         const isDeletedAttachment = type === 'ATTACHMENT' && /delete/i.test(`${log.Comment || ''} ${log.FieldName || ''}`);
+        const imagePath = type === 'ATTACHMENT' && !isDeletedAttachment && log.NewValue && isImageAttachment(log.NewValue) ? log.NewValue : '';
+        const filePath = type === 'ATTACHMENT' && !isDeletedAttachment && !imagePath ? (log.NewValue || matchedAttachment?.FilePath || '') : '';
         const presentation = type === 'COMMENT'
           ? { Icon: MessageSquareText, color: 'bg-violet-500/10 text-violet-600' }
           : type === 'FIELD_CHANGE'
@@ -619,15 +697,38 @@ function ActivityList({ logs, attachments = [] }) {
           <li key={log.Id || `${log.CreatedAt}-${index}`} className="flex gap-2.5 border-b border-border/60 py-2 last:border-0">
             <span className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full ${presentation.color}`}><LogIcon className="size-4" /></span>
             <div className="min-w-0 flex-1">
-              <p className="break-words text-xs font-semibold">{heading}</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <p className="break-words text-xs font-semibold">{heading}</p>
+                {attachmentStage && (
+                  <span className={`inline-flex rounded-full border px-2 py-0.5 text-[9px] font-semibold ${attachmentStage.badgeClass}`}>
+                    {attachmentStage.label}
+                  </span>
+                )}
+              </div>
               <p className="flex flex-wrap items-center gap-x-1 text-[11px] text-muted-foreground">
                 <span>{formatDateTime(log.CreatedAt)}</span>
                 {log.CreatedBy && <><span>·</span><UserRound className="size-3 shrink-0" /><span className="break-all">{log.CreatedBy}</span></>}
               </p>
               {log.Comment && <p className="mt-1 whitespace-pre-wrap break-words text-xs">{log.Comment}</p>}
-              {commentAttachments.length > 0 && (
+              {commentImages.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {commentImages.map((attachment) => (
+                    <a
+                      key={attachment.Id}
+                      href={attachment.FilePath}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={attachment.FileName}
+                      className="block overflow-hidden rounded-md border border-border bg-background transition-colors hover:border-primary/50"
+                    >
+                      <Image src={attachment.FilePath} alt={attachment.FileName || 'Comment image'} width={120} height={80} unoptimized className="h-14 w-20 object-cover" />
+                    </a>
+                  ))}
+                </div>
+              )}
+              {commentOtherFiles.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1.5">
-                  {commentAttachments.map((attachment) => (
+                  {commentOtherFiles.map((attachment) => (
                     <a
                       key={attachment.Id}
                       href={attachment.FilePath}
@@ -642,7 +743,18 @@ function ActivityList({ logs, attachments = [] }) {
                   ))}
                 </div>
               )}
-              {imagePath && <a href={imagePath} target="_blank" rel="noopener noreferrer" className="mt-1 block w-fit"><Image src={imagePath} alt="Activity attachment" width={72} height={48} unoptimized className="h-12 w-[72px] rounded border border-border object-cover" /></a>}
+              {imagePath && (
+                <a href={imagePath} target="_blank" rel="noopener noreferrer" title={log.FieldName || 'Attachment image'} className="mt-1.5 block w-fit overflow-hidden rounded-md border border-border transition-colors hover:border-primary/50">
+                  <Image src={imagePath} alt={log.FieldName || 'Activity attachment'} width={120} height={80} unoptimized className="h-14 w-20 object-cover" />
+                </a>
+              )}
+              {filePath && (
+                <a href={filePath} target="_blank" rel="noopener noreferrer" className="mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 text-[11px] hover:border-primary/40 hover:text-primary">
+                  <Paperclip className="size-3 shrink-0" />
+                  <span className="max-w-48 truncate">{log.FieldName || 'Open file'}</span>
+                  <ExternalLink className="size-3 shrink-0" />
+                </a>
+              )}
             </div>
           </li>
         );

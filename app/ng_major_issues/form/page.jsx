@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
+import Image from 'next/image';
 import { toast } from 'sonner';
 import {
   Save,
@@ -33,11 +34,17 @@ import { cn } from '@/lib/utils';
 import { useIssues } from '@/app/ng_major_issues/context/IssuesContext';
 import Combobox from '@/components/ng_issues/Combobox';
 import MultiSelectCombobox from '@/components/ng_issues/MultiSelectCombobox';
+import SectionAttachmentBox from '@/components/ng_issues/SectionAttachmentBox';
 import StatusPill from '@/components/ng_issues/StatusPill';
 import { useAccessCheck } from "@/lib/useAccessCheck";
 import { useAdminAccessCheck } from "@/lib/checkAdmin";
 import { decryptId } from "@/lib/crypto";
 import { getStoredAuth } from "@/lib/auth";
+import {
+  getAttachmentStage,
+  isImageAttachment,
+  sortAttachmentsByStage,
+} from '@/lib/issueAttachments';
 
 const EMPTY_SECTION_1 = {
   IssueNumber: '',
@@ -643,8 +650,7 @@ function IssueFormContent() {
     sec1.Description &&
     sec1.EffectsOn &&
     sec1.ResponsibleSection &&
-    sec1.FirstLevelInformedId &&
-    sec1.ResponsibleSectionHeadId
+    sec1.FirstLevelInformedId
   );
 
   const isPPCSubmitted = Boolean(
@@ -652,6 +658,9 @@ function IssueFormContent() {
     sec2.SubmissionStatus &&
     String(sec2.SubmissionStatus).trim().toLowerCase() === 'submitted'
   );
+
+  const isPPCClosed = String(sec3.TaskCompletionStatusByPPC || '').trim().toLowerCase() === 'closed';
+  const isHandlerUnlocked = isPPCSubmitted && isPPCClosed;
 
   const ppcStatusLockReason = useMemo(() => {
     if (isAdmin) return undefined;
@@ -698,7 +707,7 @@ function IssueFormContent() {
   }, [handlerStatuses, sec1.ResponsibleSectionHeadId]);
 
   const isClosed = Boolean(
-    String(sec3.TaskCompletionStatusByPPC || '').trim().toLowerCase() === 'closed' &&
+    isPPCClosed &&
     isAllHandlersClosed
   );
 
@@ -713,7 +722,7 @@ function IssueFormContent() {
     : undefined;
 
   const canEditPPC = isAdmin || (!isClosed && (isAdmin || isPPC) && isSec1Complete);
-  const canEditHandler = isAdmin || (isPPCSubmitted && !isClosed && isAssignedHead);
+  const canEditHandler = isAdmin || (isHandlerUnlocked && !isClosed && isAssignedHead);
   const canEditTaskStatusPPC = isAdmin || (isPPCSubmitted && !isClosed && isPPC);
   const canUploadAttachment = isAdmin || (isPPCSubmitted && !isClosed && (isPPC || isAssignedHead || isRaisedPerson));
   const canDeleteAttachment = canUploadAttachment;
@@ -737,6 +746,8 @@ function IssueFormContent() {
     ? 'Issue details not found'
     : !isSec1Complete
     ? 'Issue details must be saved first'
+    : !isAdmin && !isPPCClosed
+    ? 'PPC must close Task Completion Status by PPC before handler inputs unlock'
     : !isAdmin && !isAssignedHead
     ? 'Only assigned Responsible Section Head(s) or Admin can edit'
     : undefined;
@@ -1100,7 +1111,6 @@ function IssueFormContent() {
       ['Effects On', section1Payload.EffectsOn],
       ['Responsible Section', section1Payload.ResponsibleSection],
       ['First Level Contact', section1Payload.FirstLevelInformedId],
-      ['Responsible Section Head', section1Payload.ResponsibleSectionHeadId],
     ];
 
     const missing = required
@@ -1115,10 +1125,6 @@ function IssueFormContent() {
 
     if (recordId > 0 && loadingAttachments) {
       toast.error('Please wait while existing attachments load.');
-      return;
-    }
-    if (issueDetailAttachments.length + pendingFormFiles.length === 0) {
-      toast.error('Please attach at least one file in Issue Details.');
       return;
     }
 
@@ -1209,7 +1215,7 @@ function IssueFormContent() {
     postIssueData(sec3, setSaveState3);
   }
 
-  async function handleSaveTaskStatusPPC() {
+  async function handleSaveTaskStatusPPC(nextStatus = sec3.TaskCompletionStatusByPPC) {
     if (!isAdmin && ppcStatusLockReason) {
       toast.error(ppcStatusLockReason);
       return;
@@ -1218,10 +1224,11 @@ function IssueFormContent() {
       toast.error('Record is closed');
       return;
     }
+    if (!nextStatus) return;
     setSaveStateTaskStatus('loading');
     try {
       await postIssueData({
-        TaskCompletionStatusByPPC: sec3.TaskCompletionStatusByPPC,
+        TaskCompletionStatusByPPC: nextStatus,
         TaskCompletionPeriod: sec3.TaskCompletionPeriod
       }, setSaveStateTaskStatus);
     } catch {
@@ -1232,6 +1239,10 @@ function IssueFormContent() {
   async function handleSaveIndividualHandlerStatus(handlerEmpId, handlerName, newStatus) {
     if (!isAdmin && ppcStatusLockReason) {
       toast.error(ppcStatusLockReason);
+      return;
+    }
+    if (!isAdmin && !isPPCClosed) {
+      toast.error('PPC must close Task Completion Status by PPC first');
       return;
     }
     if (!isAdmin && isClosed) {
@@ -1325,6 +1336,32 @@ function IssueFormContent() {
     }
   }
 
+  async function uploadSectionFiles(files, tab, allowed = true, denyMessage = 'You do not have permission to upload files here') {
+    if (!files?.length) return;
+    if (!allowed) {
+      toast.error(denyMessage);
+      return;
+    }
+    if (!sec1.IssueNumber && !recordId) {
+      toast.error('Save issue details first before uploading attachments');
+      return;
+    }
+    setUploadingFile(true);
+    try {
+      const externalId = tab === 'ATTACHMENT' ? null : recordId;
+      for (const file of files) {
+        await uploadIssueFile(file, tab, externalId);
+      }
+      toast.success('Attachments uploaded successfully!');
+      fetchAttachments(sec1.IssueNumber, recordId);
+      fetchLogs(sec1.IssueNumber, recordId);
+    } catch (err) {
+      toast.error(err.message || 'Upload failed');
+    } finally {
+      setUploadingFile(false);
+    }
+  }
+
   async function handleFileUpload(e) {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
@@ -1369,8 +1406,17 @@ function IssueFormContent() {
   }
 
   async function handleDeleteAttachment(att) {
-    if (!isAdmin && ppcStatusLockReason) {
-      toast.error(ppcStatusLockReason);
+    const attTab = String(att?.Tab || 'ATTACHMENT').toUpperCase();
+    const allowed =
+      isAdmin ||
+      (attTab === 'FORM' && canEditSection1) ||
+      (attTab === 'PPC' && canEditPPC) ||
+      (attTab === 'HANDLER' && canEditHandler) ||
+      (attTab === 'TASK_PPC' && canEditTaskStatusPPC) ||
+      (attTab === 'TASK_HANDLER' && canEditHandler) ||
+      ((attTab === 'ATTACHMENT' || attTab === 'LOGS') && canDeleteAttachment);
+    if (!allowed) {
+      toast.error('You do not have permission to delete this attachment');
       return;
     }
     if (!isAdmin && isClosed) {
@@ -1489,8 +1535,22 @@ function IssueFormContent() {
           .filter(Boolean),
       ]));
 
-  const issueDetailAttachments = attachments.filter(
+  const assignableUserOptions = userOptions.filter(
+    (u) => String(u.EmployeeId).trim().toUpperCase() !== String(raisedPersonId || '').trim().toUpperCase()
+  );
+
+  const sortedAttachments = sortAttachmentsByStage(attachments);
+  const issueDetailAttachments = sortedAttachments.filter(
     (attachment) => String(attachment.Tab || '').toUpperCase() === 'FORM'
+  );
+  const ppcAttachments = sortedAttachments.filter(
+    (attachment) => String(attachment.Tab || '').toUpperCase() === 'PPC'
+  );
+  const handlerAttachments = sortedAttachments.filter(
+    (attachment) => String(attachment.Tab || '').toUpperCase() === 'HANDLER'
+  );
+  const taskHandlerAttachments = sortedAttachments.filter(
+    (attachment) => String(attachment.Tab || '').toUpperCase() === 'TASK_HANDLER'
   );
   const canManageFormAttachments = !section1Disabled;
   const hasSavedRecord = Boolean(recordId > 0 && sec1.IssueNumber);
@@ -1720,10 +1780,10 @@ function IssueFormContent() {
             />
           </div>
 
-          <div className="md:col-span-2">
-            <FieldLabel>Responsible Section Head (Multi-Select)</FieldLabel>
+          <div className="md:col-span-2" hidden={!recordId}>
+            <FieldLabel required={false}>Responsible Section Head (Multi-Select)</FieldLabel>
             <MultiSelectCombobox
-              options={userOptions}
+              options={assignableUserOptions}
               value={sec1.ResponsibleSectionHeadId}
               lockedValues={lockedResponsibleHeadIds}
               onChange={(valStr, selectedObjs) => {
@@ -1740,11 +1800,11 @@ function IssueFormContent() {
           </div>
 
           <div className="md:col-span-2">
-            <FieldLabel htmlFor="issueDetailAttachments">Issue Details Attachments</FieldLabel>
+            <FieldLabel htmlFor="issueDetailAttachments" required={false}>Issue Details Attachments (Optional)</FieldLabel>
             <div className="rounded-lg border border-border/70 bg-background/50 p-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[11px] text-muted-foreground">
-                  At least one file is required. Select one file at a time, up to 20MB.
+                  Optional supporting files. Select one file at a time, up to 20MB.
                 </p>
                 <button
                   type="button"
@@ -1794,7 +1854,7 @@ function IssueFormContent() {
                   ))}
                 </ul>
               ) : (
-                <p className="mt-2 text-[11px] text-destructive">No issue details attachment selected.</p>
+                <p className="mt-2 text-[11px] text-muted-foreground">No issue details attachment selected (optional).</p>
               )}
             </div>
           </div>
@@ -1971,6 +2031,19 @@ function IssueFormContent() {
                 />
               </div>
             </div>
+            <div className="mt-4">
+              <SectionAttachmentBox
+                title="Investigation Attachments (Optional)"
+                description="Optional files attached by PPC during investigation."
+                files={ppcAttachments}
+                canUpload={canEditPPC}
+                canDelete={canEditPPC}
+                uploading={uploadingFile}
+                deletingId={deletingAttachmentId}
+                onUpload={(files) => uploadSectionFiles(files, 'PPC', canEditPPC, lockReasonPPC)}
+                onDelete={handleDeleteAttachment}
+              />
+            </div>
           </SectionCard>
         )}
 
@@ -2032,6 +2105,19 @@ function IssueFormContent() {
                   />
                 </div>
               </div>
+            </div>
+            <div className="mt-4">
+              <SectionAttachmentBox
+                title="Action Taken Attachments (Optional)"
+                description="Optional files attached by handlers showing action taken."
+                files={handlerAttachments}
+                canUpload={canEditHandler}
+                canDelete={canEditHandler}
+                uploading={uploadingFile}
+                deletingId={deletingAttachmentId}
+                onUpload={(files) => uploadSectionFiles(files, 'HANDLER', canEditHandler, lockReasonHandler)}
+                onDelete={handleDeleteAttachment}
+              />
             </div>
           </SectionCard>
         )}
@@ -2130,7 +2216,7 @@ function IssueFormContent() {
                 <Loader2 className="size-5 animate-spin text-primary" />
                 <span className="text-xs">Loading attachments...</span>
               </div>
-            ) : attachments.length === 0 ? (
+            ) : sortedAttachments.length === 0 ? (
               <div className="py-12 border-2 border-dashed border-border/60 rounded-xl text-center space-y-2">
                 <Paperclip className="size-8 mx-auto text-muted-foreground/60" />
                 <p className="text-xs font-medium text-muted-foreground">No attachments added yet.</p>
@@ -2140,16 +2226,30 @@ function IssueFormContent() {
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {attachments.map((att) => (
+                {sortedAttachments.map((att) => {
+                  const stage = getAttachmentStage(att.Tab);
+                  const isImg = isImageAttachment(att);
+                  return (
                   <div
                     key={att.Id}
                     className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-card/60 p-3.5 hover:border-primary/40 transition-all"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="size-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                        <FileText className="size-4.5" />
-                      </div>
+                      {isImg ? (
+                        <a href={att.FilePath} target="_blank" rel="noopener noreferrer" className="size-10 rounded-lg overflow-hidden border border-border/70 shrink-0">
+                          <Image src={att.FilePath} alt={att.FileName} width={80} height={80} unoptimized className="size-full object-cover" />
+                        </a>
+                      ) : (
+                        <div className="size-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                          <FileText className="size-4.5" />
+                        </div>
+                      )}
                       <div className="min-w-0">
+                        <div className="mb-1 flex items-center gap-1.5">
+                          <span className={`inline-flex rounded-full border px-2 py-0.2 text-[10px] font-semibold ${stage.badgeClass}`}>
+                            {stage.label}
+                          </span>
+                        </div>
                         <p className="text-xs font-semibold text-foreground truncate" title={att.FileName}>
                           {att.FileName}
                         </p>
@@ -2187,7 +2287,8 @@ function IssueFormContent() {
                       )}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -2425,6 +2526,9 @@ function IssueFormContent() {
                       )
                     : null;
                   const attachmentPath = isAttachment && !isAttachmentDeleted ? (log.NewValue || matchingAtt?.FilePath) : null;
+                  const attachmentStageTab = isAttachment ? (log.OldValue || matchingAtt?.Tab || '') : '';
+                  const attachmentStage = attachmentStageTab ? getAttachmentStage(attachmentStageTab) : null;
+                  const attachmentIsImg = Boolean(attachmentPath && isImageAttachment(matchingAtt || attachmentPath));
                   const attachmentName = isAttachment
                     ? (log.FieldName ||
                        matchingAtt?.FileName ||
@@ -2438,6 +2542,8 @@ function IssueFormContent() {
                           Number(attachment.External_Id) === Number(log.Id)
                       )
                     : [];
+                  const commentImages = commentAttachments.filter(isImageAttachment);
+                  const commentOtherFiles = commentAttachments.filter((file) => !isImageAttachment(file));
                   const commentEntries = log.Comment
                     ? log.LogType === 'FIELD_CHANGE'
                       ? parseFieldChangeComment(log.Comment)
@@ -2505,7 +2611,12 @@ function IssueFormContent() {
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                            {attachmentStage && (
+                              <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold border', attachmentStage.badgeClass)}>
+                                {attachmentStage.label}
+                              </span>
+                            )}
                             <span className={cn('rounded px-1.5 py-0.5 text-[10px] font-bold border', badgeColor)}>
                               {log.LogType}
                             </span>
@@ -2585,20 +2696,26 @@ function IssueFormContent() {
                               )}
                             >
                               <div className="flex items-center gap-2.5 min-w-0">
-                                <div
-                                  className={cn(
-                                    'size-8 rounded-lg flex items-center justify-center shrink-0',
-                                    isAttachmentDeleted
-                                      ? 'bg-destructive/15 text-destructive'
-                                      : 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
-                                  )}
-                                >
-                                  {isAttachmentDeleted ? (
-                                    <Trash2 className="size-4" />
-                                  ) : (
-                                    <Paperclip className="size-4" />
-                                  )}
-                                </div>
+                                {attachmentIsImg && attachmentPath ? (
+                                  <a href={attachmentPath} target="_blank" rel="noopener noreferrer" className="shrink-0 overflow-hidden rounded-lg border border-border bg-card hover:border-primary/50">
+                                    <Image src={attachmentPath} alt={attachmentName} width={160} height={112} unoptimized className="h-14 w-20 object-cover" />
+                                  </a>
+                                ) : (
+                                  <div
+                                    className={cn(
+                                      'size-8 rounded-lg flex items-center justify-center shrink-0',
+                                      isAttachmentDeleted
+                                        ? 'bg-destructive/15 text-destructive'
+                                        : 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
+                                    )}
+                                  >
+                                    {isAttachmentDeleted ? (
+                                      <Trash2 className="size-4" />
+                                    ) : (
+                                      <Paperclip className="size-4" />
+                                    )}
+                                  </div>
+                                )}
                                 <div className="min-w-0">
                                   {isAttachmentDeleted ? (
                                     <span
@@ -2629,7 +2746,7 @@ function IssueFormContent() {
                                         : 'text-muted-foreground'
                                     )}
                                   >
-                                    {isAttachmentDeleted ? 'Attachment deleted' : 'Attachment uploaded'}
+                                    {log.Comment || (isAttachmentDeleted ? 'Attachment deleted' : 'Attachment uploaded')}
                                   </p>
                                 </div>
                               </div>
@@ -2707,9 +2824,25 @@ function IssueFormContent() {
                                   </p>
                                 );
                               })}
-                            {commentAttachments.length > 0 && (
+                            {commentImages.length > 0 && (
                               <div className="flex flex-wrap gap-2 pt-1">
-                                {commentAttachments.map((attachment) => (
+                                {commentImages.map((attachment) => (
+                                    <a
+                                    key={attachment.Id}
+                                    href={attachment.FilePath}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={attachment.FileName}
+                                    className="block overflow-hidden rounded-lg border border-border bg-card hover:border-primary/50"
+                                  >
+                                    <Image src={attachment.FilePath} alt={attachment.FileName || 'Comment image'} width={160} height={112} unoptimized className="h-16 w-24 object-cover" />
+                                  </a>
+                                ))}
+                              </div>
+                            )}
+                            {commentOtherFiles.length > 0 && (
+                              <div className="flex flex-wrap gap-2 pt-1">
+                                {commentOtherFiles.map((attachment) => (
                                   <a
                                     key={attachment.Id}
                                     href={attachment.FilePath}
@@ -2764,52 +2897,39 @@ function IssueFormContent() {
               </div>
             )}
 
-            <div className="rounded-2xl border border-border/80 bg-card/70 p-5 shadow-sm backdrop-blur-xl">
-              <div className="flex items-center justify-between border-b border-border/60 pb-3 mb-4">
+            <div className="rounded-2xl border border-border/80 bg-card/70 p-5 shadow-sm backdrop-blur-xl space-y-4">
+              <div className="flex items-center justify-between border-b border-border/60 pb-3">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-semibold text-foreground">Task Completion Status — By PPC</span>
                   <span className="text-xs text-muted-foreground">(Role: PPC or Admin)</span>
                 </div>
-                {sec3.TaskCompletionStatusByPPC && (
-                  <StatusPill status={sec3.TaskCompletionStatusByPPC} size="sm" />
-                )}
+                <div className="flex items-center gap-2">
+                  {saveStateTaskStatus === 'loading' && <Loader2 className="size-3.5 animate-spin text-primary" />}
+                  {sec3.TaskCompletionStatusByPPC && (
+                    <StatusPill status={sec3.TaskCompletionStatusByPPC} size="sm" />
+                  )}
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-                <div className="sm:col-span-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                <div>
                   <FieldLabel htmlFor="TaskCompletionStatusByPPC">Select Status By PPC</FieldLabel>
                   <Combobox
                     options={dropdowns.TaskCompletionStatusByPPC || ['Open', 'In Progress', 'Closed', 'Terminated']}
                     value={sec3.TaskCompletionStatusByPPC}
-                    onChange={(val) => setSec3((p) => ({ ...p, TaskCompletionStatusByPPC: val }))}
+                    onChange={(val) => {
+                      setSec3((p) => ({ ...p, TaskCompletionStatusByPPC: val }));
+                      if (val) handleSaveTaskStatusPPC(val);
+                    }}
                     placeholder="Select PPC Status"
-                    disabled={!canEditTaskStatusPPC}
-                  />
-                </div>
-
-                <div>
-                  <button
-                    type="button"
-                    onClick={handleSaveTaskStatusPPC}
                     disabled={!canEditTaskStatusPPC || saveStateTaskStatus === 'loading'}
-                    className={cn(
-                      'flex h-10 w-full items-center justify-center gap-1.5 rounded-lg px-4 text-xs font-semibold shadow-sm transition-all cursor-pointer',
-                      canEditTaskStatusPPC ? 'bg-primary text-primary-foreground hover:bg-primary/90' : 'bg-muted text-muted-foreground opacity-50 cursor-not-allowed'
-                    )}
-                  >
-                    {saveStateTaskStatus === 'loading' ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : (
-                      <Save className="size-3.5" />
-                    )}
-                    <span>Save PPC Status</span>
-                  </button>
+                  />
                 </div>
               </div>
             </div>
 
-            <div className="rounded-2xl border border-border/80 bg-card/70 p-5 shadow-sm backdrop-blur-xl">
-              <div className="flex items-center justify-between border-b border-border/60 pb-3 mb-4">
+            <div className="rounded-2xl border border-border/80 bg-card/70 p-5 shadow-sm backdrop-blur-xl space-y-4">
+              <div className="flex items-center justify-between border-b border-border/60 pb-3">
                 <div>
                   <span className="text-sm font-semibold text-foreground">Task Completion Status — By Handler</span>
                   <p className="text-xs text-muted-foreground mt-0.5">
@@ -2821,6 +2941,13 @@ function IssueFormContent() {
                 </span>
               </div>
 
+              {!isAdmin && !isHandlerUnlocked && (
+                <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">
+                  <AlertTriangle className="size-4 shrink-0 text-amber-500" />
+                  <span>Handler status and verification attachments unlock after PPC closes Task Completion Status by PPC.</span>
+                </div>
+              )}
+
               {assignedHeadList.length === 0 ? (
                 <div className="py-8 text-center text-xs text-muted-foreground">
                   No Responsible Section Head selected in Issue Details. Select heads above to track their individual status.
@@ -2829,7 +2956,7 @@ function IssueFormContent() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {assignedHeadList.map((head) => {
                     const isCurrentUserThisHead = currentEmpId.toUpperCase() === head.empId.toUpperCase();
-                    const canEditThisHead = isAdmin || (isPPCSubmitted && !isClosed && isCurrentUserThisHead);
+                    const canEditThisHead = isAdmin || (isHandlerUnlocked && !isClosed && isCurrentUserThisHead);
 
                     return (
                       <div
@@ -2883,6 +3010,19 @@ function IssueFormContent() {
                   })}
                 </div>
               )}
+
+              <SectionAttachmentBox
+                title="Verification Attachments (Optional)"
+                description="Optional verification files uploaded by assigned persons."
+                files={taskHandlerAttachments}
+                canUpload={canEditHandler}
+                canDelete={canEditHandler}
+                uploading={uploadingFile}
+                deletingId={deletingAttachmentId}
+                onUpload={(files) => uploadSectionFiles(files, 'TASK_HANDLER', canEditHandler, lockReasonHandler)}
+                onDelete={handleDeleteAttachment}
+                compact
+              />
             </div>
           </div>
         )}

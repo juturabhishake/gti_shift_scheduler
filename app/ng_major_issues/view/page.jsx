@@ -427,6 +427,7 @@ export default function ViewPage() {
                         </button>
                         {isAdmin && (
                           <button
+                            hidden
                             type="button"
                             onClick={() => handleDeleteIssue(row)}
                             disabled={deletingId === row.Id}
