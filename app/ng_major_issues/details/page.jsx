@@ -266,8 +266,8 @@ function IssueDetailsContent() {
   ];
 
   return (
-    <main className="mx-auto min-w-0 w-full space-y-2 p-2 sm:p-2">
-      <header className="flex flex-wrap items-center justify-between gap-2">
+    <main className={activeTab === 'Activity' ? 'mx-auto flex h-[calc(100dvh-5.5rem)] min-h-[420px] min-w-0 w-full flex-col gap-2 overflow-hidden p-2 sm:p-2 md:h-[calc(100dvh-7rem)]' : 'mx-auto min-w-0 w-full space-y-2 p-2 sm:p-2'}>
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <button type="button" onClick={() => router.push(returnPath)} aria-label="Back to issue list" className="rounded-md border border-border bg-card p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
             <ArrowLeft className="size-4" />
@@ -280,7 +280,7 @@ function IssueDetailsContent() {
         </button>
       </header>
 
-      <section className="grid gap-2 rounded-lg border border-border bg-card p-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+      <section className="grid shrink-0 gap-2 rounded-lg border border-border bg-card p-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <h2 className="text-base font-bold">{record.IssueNumber || `Issue #${record.Id}`}</h2>
           <span className="rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary">{record.PriorityCategory || 'No priority'}</span>
@@ -295,7 +295,7 @@ function IssueDetailsContent() {
         </div>
       </section>
 
-      <nav className="flex gap-1 overflow-x-auto border-b border-border/70" aria-label="Issue detail sections">
+      <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-border/70" aria-label="Issue detail sections">
         {TABS.map((tab) => {
           const count = tab === 'Images' ? images.length
             : tab === 'Attachments' ? attachments.length
@@ -422,16 +422,18 @@ function IssueDetailsContent() {
 
       {activeTab === 'Assignments' && <section className="rounded-lg border border-border bg-card p-2 sm:p-3"><h3 className="mb-2 text-sm font-semibold">Assignment Log</h3><AssignmentTable handlers={assignments} /></section>}
       {activeTab === 'Activity' && (
-        <section className="rounded-lg border border-border bg-card p-2 sm:p-3">
-          <h3 className="mb-2 text-sm font-semibold">Activity / Tracking Log</h3>
-          <div className="mb-2 flex gap-1 overflow-x-auto border-b border-border/70">
+        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card p-2 sm:p-3">
+          <h3 className="mb-2 shrink-0 text-sm font-semibold">Activity / Tracking Log</h3>
+          <div className="mb-2 flex shrink-0 gap-1 overflow-x-auto border-b border-border/70">
             {LOG_FILTERS.map((filter) => (
               <button key={filter.key} type="button" onClick={() => setLogFilter(filter.key)} className={`shrink-0 border-b-2 px-3 py-2 text-xs font-medium ${logFilter === filter.key ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
                 {filter.label} ({logCounts[filter.key]})
               </button>
             ))}
           </div>
-          <ActivityList logs={filteredLogs} attachments={attachments} />
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
+            <ActivityList logs={filteredLogs} attachments={attachments} />
+          </div>
         </section>
       )}
       {activeTab === 'Attachments' && <section className="rounded-lg border border-border bg-card p-2 sm:p-3"><h3 className="mb-2 text-sm font-semibold">Attachments ({attachments.length})</h3><AttachmentTable files={sortedAttachments} /></section>}

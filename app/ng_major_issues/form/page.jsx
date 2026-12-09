@@ -1156,10 +1156,17 @@ function IssueFormContent() {
         setUploadingFile(false);
       }
     }
-    toast.success('Issue details and attachments saved.');
+    toast.success(
+      pendingFormFiles.length
+        ? 'Issue details and attachments saved.'
+        : 'Issue details saved.'
+    );
     if (!isAdmin) {
       setOriginalResponsibleHeadIds(allowedHeadIds);
     }
+    setTimeout(() => {
+      window.location.reload();
+    }, 800);
   }
 
   function handleSavePPC() {
@@ -1861,7 +1868,8 @@ function IssueFormContent() {
         </div>
       </SectionCard>
 
-      {hasSavedRecord ? (
+      {/* {hasSavedRecord ? ( */}
+      {false ? (
         <div className="space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-300">
         <div className="flex items-center gap-1.5 overflow-x-auto border-b border-border/70 pb-2 scrollbar-none">
           <button
@@ -3028,7 +3036,7 @@ function IssueFormContent() {
         )}
         </div>
       ) : (
-        <div className="rounded-2xl border border-dashed border-border/80 bg-card/40 p-8 text-center space-y-2">
+        <div hidden className="rounded-2xl border border-dashed border-border/80 bg-card/40 p-8 text-center space-y-2">
           <Info className="size-6 text-muted-foreground mx-auto" />
           <p className="text-xs font-semibold text-foreground">Save Issue Details to unlock remaining sections</p>
           <p className="text-[11px] text-muted-foreground max-w-md mx-auto">
