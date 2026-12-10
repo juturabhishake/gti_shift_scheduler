@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import { decryptId, encryptId } from '@/lib/crypto';
 import { useAccessCheck } from '@/lib/useAccessCheck';
-import { useIssues } from '@/app/ng_major_issues/context/IssuesContext';
+import { useIssues } from '@/app/mg_major_issues/context/IssuesContext';
 import {
   formatBadgeDateTime,
   getAttachmentStage,
@@ -47,7 +47,7 @@ const LOG_FILTERS = [
 ];
 
 function getReturnPath(value) {
-  return value === 'history' ? '/ng_major_issues/history' : '/ng_major_issues/view';
+  return value === 'history' ? '/mg_major_issues/history' : '/mg_major_issues/view';
 }
 
 function formatDate(value) {
@@ -73,9 +73,9 @@ function formatFileSize(size) {
 
 function DetailField({ label, value, wide = false, scrollable = false }) {
   return (
-    <div className={`min-w-0 border-b border-border/60 py-1.5 ${wide ? 'sm:col-span-2' : ''}`}>
-      <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt>
-      <dd className={`mt-0.5 whitespace-pre-wrap break-words text-[13px] text-foreground ${scrollable ? 'max-h-48 overflow-y-auto overscroll-contain pr-1' : ''}`}>{value || '—'}</dd>
+    <div className={`min-w-0 border-b border-border/60 py-1 ${wide ? 'sm:col-span-2' : ''}`}>
+      <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt>
+      <dd className={`mt-0.5 whitespace-pre-wrap break-words text-xs text-foreground ${scrollable ? 'max-h-36 overflow-y-auto overscroll-contain pr-1' : ''}`}>{value || '—'}</dd>
     </div>
   );
 }
@@ -249,7 +249,7 @@ function IssueDetailsContent() {
 
   if (!record) return null;
 
-  const formUrl = `/ng_major_issues/editissuedetails?id=${encodeURIComponent(encryptId(record.Id))}&from=${from === 'history' ? 'history' : 'view'}`;
+  const formUrl = `/mg_major_issues/editissuedetails?id=${encodeURIComponent(encryptId(record.Id))}&from=${from === 'history' ? 'history' : 'view'}`;
   const primaryImage = images[0];
   const fields = [
     ['Category', record.TypeOfRequest],
@@ -266,31 +266,31 @@ function IssueDetailsContent() {
   ];
 
   return (
-    <main className={activeTab === 'Activity' ? 'mx-auto flex h-[calc(100dvh-5.5rem)] min-h-[420px] min-w-0 w-full flex-col gap-2 overflow-hidden p-2 sm:p-2 md:h-[calc(100dvh-7rem)]' : 'mx-auto min-w-0 w-full space-y-2 p-2 sm:p-2'}>
+    <main className={activeTab === 'Activity' ? 'mx-auto flex h-[calc(100dvh-4.5rem)] min-h-[420px] min-w-0 w-full flex-col gap-2 overflow-hidden p-2 sm:p-2 md:h-[calc(100dvh-5rem)]' : 'mx-auto min-w-0 w-full space-y-2 p-2 sm:p-2'}>
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <button type="button" onClick={() => router.push(returnPath)} aria-label="Back to issue list" className="rounded-md border border-border bg-card p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
-            <ArrowLeft className="size-4" />
+        <div className="flex min-w-0 items-center gap-1.5">
+          <button type="button" onClick={() => router.push(returnPath)} aria-label="Back to issue list" className="rounded-md border border-border bg-card p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
+            <ArrowLeft className="size-3.5" />
           </button>
-          <h1 className="truncate text-lg font-semibold tracking-tight">Issue Overview</h1>
+          <h1 className="truncate text-sm font-semibold tracking-tight sm:text-base">Issue Overview</h1>
         </div>
-        <button type="button" onClick={() => router.push(formUrl)} className="inline-flex items-center gap-1.5 rounded-md border border-primary/40 bg-primary/5 px-3 py-2 text-sm font-semibold text-primary hover:bg-primary/10">
-          <Pencil className="size-4" />
+        <button type="button" onClick={() => router.push(formUrl)} className="inline-flex h-7 items-center gap-1 rounded-md border border-primary/40 bg-primary/5 px-2.5 text-xs font-semibold text-primary hover:bg-primary/10">
+          <Pencil className="size-3.5" />
           Edit
         </button>
       </header>
 
-      <section className="grid shrink-0 gap-2 rounded-lg border border-border bg-card p-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <h2 className="text-base font-bold">{record.IssueNumber || `Issue #${record.Id}`}</h2>
-          <span className="rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary">{record.PriorityCategory || 'No priority'}</span>
-          <span className="truncate text-sm font-semibold">{record.Description || 'Issue details'}</span>
-          <span className="text-xs text-muted-foreground">Reported {formatDateTime(record.CreatedAt || record.DateRaised)}</span>
+      <section className="grid shrink-0 gap-1.5 rounded-lg border border-border bg-card px-2.5 py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
+          <h2 className="text-sm font-bold">{record.IssueNumber || `Issue #${record.Id}`}</h2>
+          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">{record.PriorityCategory || 'No priority'}</span>
+          <span className="truncate text-xs font-semibold">{record.Description || 'Issue details'}</span>
+          <span className="text-[11px] text-muted-foreground">Reported {formatDateTime(record.CreatedAt || record.DateRaised)}</span>
         </div>
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <CalendarDays className="size-4" />
+        <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+          <CalendarDays className="size-3.5" />
           <span>{record.SubmissionStatus || 'No status'}</span>
-          <span className="mx-1">·</span>
+          <span className="mx-0.5">·</span>
           <span>Due {formatDate(record.ExpectedTargetDate)}</span>
         </div>
       </section>
@@ -303,7 +303,7 @@ function IssueDetailsContent() {
                 : tab === 'Assignments' ? assignments.length
                   : null;
           return (
-            <button key={tab} type="button" onClick={() => setActiveTab(tab)} className={`shrink-0 border-b-2 px-3 py-2 text-xs font-medium ${activeTab === tab ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+            <button key={tab} type="button" onClick={() => setActiveTab(tab)} className={`shrink-0 border-b-2 px-2.5 py-1.5 text-[11px] font-medium ${activeTab === tab ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
               {tab}{count !== null ? ` (${count})` : ''}
             </button>
           );
@@ -311,21 +311,21 @@ function IssueDetailsContent() {
       </nav>
 
       {activeTab === 'Overview' && (
-        <div className="grid min-w-0 gap-2 xl:grid-cols-[minmax(0,1fr)_minmax(260px,0.42fr)]">
+        <div className="grid min-w-0 gap-2 xl:grid-cols-[minmax(0,1fr)_minmax(240px,0.38fr)]">
           <div className="min-w-0 space-y-2">
-            <section className="grid min-w-0 gap-2 rounded-lg border border-border bg-card p-2 sm:grid-cols-[minmax(0,1fr)_minmax(220px,0.58fr)] sm:items-start">
-              <dl className="grid content-start gap-x-3 pl-2 sm:grid-cols-2">
+            <section className="grid min-w-0 gap-2 rounded-lg border border-border bg-card p-2 sm:grid-cols-[minmax(0,1fr)_minmax(190px,0.5fr)] sm:items-start">
+              <dl className="grid content-start gap-x-2.5 pl-1 sm:grid-cols-2">
                 {fields.map(([label, value]) => <DetailField key={label} label={label} value={value} wide={label === 'Description'} scrollable={label === 'Description'} />)}
               </dl>
-              <div className="relative flex min-h-36 items-center justify-center overflow-hidden rounded-md bg-muted sm:min-h-44">
+              <div className="relative flex min-h-28 items-center justify-center overflow-hidden rounded-md bg-muted sm:min-h-36">
                 {primaryImage ? (
-                  <a href={primaryImage.FilePath} target="_blank" rel="noopener noreferrer" className="block h-full min-h-36 w-full rounded-md border border-border sm:min-h-44">
-                    <Image src={primaryImage.FilePath} alt={primaryImage.FileName || 'Issue image'} width={640} height={360} unoptimized className="h-full min-h-36 w-full rounded-md border border-border object-cover sm:min-h-44" />
+                  <a href={primaryImage.FilePath} target="_blank" rel="noopener noreferrer" className="block h-full min-h-28 w-full rounded-md border border-border sm:min-h-36">
+                    <Image src={primaryImage.FilePath} alt={primaryImage.FileName || 'Issue image'} width={640} height={360} unoptimized className="h-full min-h-28 w-full rounded-md border border-border object-cover sm:min-h-36" />
                   </a>
                 ) : (
                   <div className="flex flex-col items-center gap-1 text-muted-foreground">
-                    <ImageIcon className="size-6" />
-                    <span className="text-xs">No image uploaded</span>
+                    <ImageIcon className="size-5" />
+                    <span className="text-[11px]">No image uploaded</span>
                   </div>
                 )}
               </div>
@@ -334,9 +334,9 @@ function IssueDetailsContent() {
             <ProgressTracker steps={progressSteps} rejected={ppcSubmission === 'rejected'} handlers={assignments} />
 
             <section className="rounded-lg border border-border bg-card p-2">
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="flex items-center gap-1.5 text-sm font-semibold"><ImageIcon className="size-4 text-primary" />Image History ({images.length})</h3>
-                <button type="button" onClick={() => setActiveTab('Images')} className="text-xs font-semibold text-primary hover:underline">View All</button>
+              <div className="mb-1.5 flex items-center justify-between">
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold"><ImageIcon className="size-3.5 text-primary" />Image History ({images.length})</h3>
+                <button type="button" onClick={() => setActiveTab('Images')} className="text-[11px] font-semibold text-primary hover:underline">View All</button>
               </div>
               {images.length ? (
                 <div className="flex items-center gap-1.5">
@@ -344,11 +344,11 @@ function IssueDetailsContent() {
                     type="button"
                     aria-label="Scroll image history left"
                     onClick={() => imageStripRef.current?.scrollBy({ left: -240, behavior: 'smooth' })}
-                    className="hidden size-7 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground sm:flex"
+                    className="hidden size-6 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground sm:flex"
                   >
-                    <ChevronLeft className="size-4" />
+                    <ChevronLeft className="size-3.5" />
                   </button>
-                  <div ref={imageStripRef} className="flex min-w-0 flex-1 snap-x gap-2.5 overflow-x-auto pb-1">
+                  <div ref={imageStripRef} className="flex min-w-0 flex-1 snap-x gap-2 overflow-x-auto pb-1">
                     {images.map((image) => {
                       const stage = getAttachmentStage(image.Tab);
                       return (
@@ -357,12 +357,12 @@ function IssueDetailsContent() {
                           href={image.FilePath}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="group w-40 shrink-0 snap-start overflow-hidden rounded-lg border border-border bg-background p-1.5 transition-colors hover:border-primary/50 sm:w-44"
+                          className="group w-34 shrink-0 snap-start overflow-hidden rounded-md border border-border bg-background p-1 transition-colors hover:border-primary/50 sm:w-36"
                         >
-                          <div className="relative overflow-hidden rounded-md border border-border/60 bg-muted">
-                            <Image src={image.FilePath} alt={image.FileName || 'Issue image'} width={320} height={180} unoptimized className="h-24 w-full object-cover transition-transform duration-200 group-hover:scale-105" />
-                            <span className="absolute right-1 top-1 flex size-5 items-center justify-center rounded bg-background/85 text-foreground shadow-sm">
-                              <Maximize2 className="size-3" />
+                          <div className="relative overflow-hidden rounded border border-border/60 bg-muted">
+                            <Image src={image.FilePath} alt={image.FileName || 'Issue image'} width={320} height={180} unoptimized className="h-20 w-full object-cover transition-transform duration-200 group-hover:scale-105" />
+                            <span className="absolute right-1 top-1 flex size-4 items-center justify-center rounded bg-background/85 text-foreground shadow-sm">
+                              <Maximize2 className="size-2.5" />
                             </span>
                           </div>
                           <div className="mt-1.5 flex flex-col items-center gap-1 text-center">
@@ -388,31 +388,31 @@ function IssueDetailsContent() {
             </section>
 
             <section className="rounded-lg border border-border bg-card p-2">
-              <div className="mb-1.5 flex items-center justify-between">
-                <h3 className="flex items-center gap-1.5 text-sm font-semibold"><Paperclip className="size-4 text-primary" />Attachments ({attachments.length})</h3>
-                <button type="button" onClick={() => setActiveTab('Attachments')} className="text-xs font-semibold text-primary hover:underline">View all</button>
+              <div className="mb-1 flex items-center justify-between">
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold"><Paperclip className="size-3.5 text-primary" />Attachments ({attachments.length})</h3>
+                <button type="button" onClick={() => setActiveTab('Attachments')} className="text-[11px] font-semibold text-primary hover:underline">View all</button>
               </div>
               <AttachmentTable files={sortedAttachments} />
             </section>
           </div>
 
           <aside className="flex min-w-0 flex-col gap-2 xl:min-h-0">
-            <section className="grid grid-cols-2 gap-1.5 rounded-lg border border-border bg-card p-2">
+            <section className="grid grid-cols-2 gap-1.5 rounded-lg border border-border bg-card p-1.5">
               <SummaryItem label="Assignments" value={assignments.length} icon={Users} />
               <SummaryItem label="Activity Logs" value={logs.length} icon={Activity} />
               <SummaryItem label="Attachments" value={attachments.length} icon={Paperclip} />
               <SummaryItem label="Images" value={images.length} icon={ImageIcon} />
             </section>
             <section className="rounded-lg border border-border bg-card p-2">
-              <h3 className="mb-1.5 flex items-center gap-1.5 text-sm font-semibold"><UserRound className="size-4 text-primary" />Assigned To ({assignments.length})</h3>
+              <h3 className="mb-1 flex items-center gap-1.5 text-xs font-semibold"><UserRound className="size-3.5 text-primary" />Assigned To ({assignments.length})</h3>
               <AssignmentTable handlers={assignments} />
             </section>
-            <section className="flex min-h-[220px] flex-col rounded-lg border border-border bg-card p-2 xl:min-h-0 xl:flex-1">
-              <div className="mb-1.5 flex items-center justify-between">
-                <h3 className="flex items-center gap-1.5 text-sm font-semibold"><ClipboardList className="size-4 text-primary" />Activity / Tracking Log</h3>
-                <button type="button" onClick={() => setActiveTab('Activity')} className="text-xs font-semibold text-primary hover:underline">View all</button>
+            <section className="flex min-h-[200px] flex-col rounded-lg border border-border bg-card p-2 xl:min-h-0 xl:flex-1">
+              <div className="mb-1 flex items-center justify-between">
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold"><ClipboardList className="size-3.5 text-primary" />Activity / Tracking Log</h3>
+                <button type="button" onClick={() => setActiveTab('Activity')} className="text-[11px] font-semibold text-primary hover:underline">View all</button>
               </div>
-              <div className="max-h-[360px] min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1 xl:max-h-none">
+              <div className="max-h-[320px] min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1 xl:max-h-none">
                 <ActivityList logs={commentLogs} attachments={attachments} />
               </div>
             </section>
@@ -420,13 +420,13 @@ function IssueDetailsContent() {
         </div>
       )}
 
-      {activeTab === 'Assignments' && <section className="rounded-lg border border-border bg-card p-2 sm:p-3"><h3 className="mb-2 text-sm font-semibold">Assignment Log</h3><AssignmentTable handlers={assignments} /></section>}
+      {activeTab === 'Assignments' && <section className="rounded-lg border border-border bg-card p-2"><h3 className="mb-1.5 text-xs font-semibold">Assignment Log</h3><AssignmentTable handlers={assignments} /></section>}
       {activeTab === 'Activity' && (
-        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card p-2 sm:p-3">
-          <h3 className="mb-2 shrink-0 text-sm font-semibold">Activity / Tracking Log</h3>
-          <div className="mb-2 flex shrink-0 gap-1 overflow-x-auto border-b border-border/70">
+        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card p-2">
+          <h3 className="mb-1.5 shrink-0 text-xs font-semibold">Activity / Tracking Log</h3>
+          <div className="mb-1.5 flex shrink-0 gap-1 overflow-x-auto border-b border-border/70">
             {LOG_FILTERS.map((filter) => (
-              <button key={filter.key} type="button" onClick={() => setLogFilter(filter.key)} className={`shrink-0 border-b-2 px-3 py-2 text-xs font-medium ${logFilter === filter.key ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+              <button key={filter.key} type="button" onClick={() => setLogFilter(filter.key)} className={`shrink-0 border-b-2 px-2.5 py-1.5 text-[11px] font-medium ${logFilter === filter.key ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
                 {filter.label} ({logCounts[filter.key]})
               </button>
             ))}
@@ -436,12 +436,12 @@ function IssueDetailsContent() {
           </div>
         </section>
       )}
-      {activeTab === 'Attachments' && <section className="rounded-lg border border-border bg-card p-2 sm:p-3"><h3 className="mb-2 text-sm font-semibold">Attachments ({attachments.length})</h3><AttachmentTable files={sortedAttachments} /></section>}
+      {activeTab === 'Attachments' && <section className="rounded-lg border border-border bg-card p-2"><h3 className="mb-1.5 text-xs font-semibold">Attachments ({attachments.length})</h3><AttachmentTable files={sortedAttachments} /></section>}
       {activeTab === 'Images' && (
-        <section className="rounded-lg border border-border bg-card p-2 sm:p-3">
-          <h3 className="mb-2 text-sm font-semibold">Image History ({images.length})</h3>
+        <section className="rounded-lg border border-border bg-card p-2">
+          <h3 className="mb-1.5 text-xs font-semibold">Image History ({images.length})</h3>
           {images.length ? (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
               {images.map((image) => {
                 const stage = getAttachmentStage(image.Tab);
                 return (
@@ -450,20 +450,20 @@ function IssueDetailsContent() {
                     href={image.FilePath}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="group overflow-hidden rounded-lg border border-border bg-background p-1.5 transition-colors hover:border-primary/50"
+                    className="group overflow-hidden rounded-md border border-border bg-background p-1 transition-colors hover:border-primary/50"
                   >
-                    <div className="relative overflow-hidden rounded-md border border-border/60 bg-muted">
-                      <Image src={image.FilePath} alt={image.FileName || 'Issue image'} width={400} height={240} unoptimized className="h-32 w-full object-cover transition-transform duration-200 group-hover:scale-105 sm:h-36" />
-                      <span className="absolute right-1.5 top-1.5 flex size-6 items-center justify-center rounded bg-background/85 text-foreground shadow-sm">
-                        <Maximize2 className="size-3.5" />
+                    <div className="relative overflow-hidden rounded border border-border/60 bg-muted">
+                      <Image src={image.FilePath} alt={image.FileName || 'Issue image'} width={400} height={240} unoptimized className="h-24 w-full object-cover transition-transform duration-200 group-hover:scale-105 sm:h-28" />
+                      <span className="absolute right-1 top-1 flex size-5 items-center justify-center rounded bg-background/85 text-foreground shadow-sm">
+                        <Maximize2 className="size-3" />
                       </span>
                     </div>
-                    <div className="mt-2 flex flex-col items-center gap-1 text-center">
-                      <span className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-0.5 text-[10px] font-semibold ${stage.badgeClass}`}>
+                    <div className="mt-1.5 flex flex-col items-center gap-0.5 text-center">
+                      <span className={`inline-flex w-full items-center justify-center truncate rounded border px-1.5 py-0 text-[9px] font-semibold ${stage.badgeClass}`}>
                         {stage.label}
                       </span>
-                      <span className="w-full truncate text-[11px] font-medium text-foreground">{image.FileName || 'Image'}</span>
-                      <span className="text-[10px] text-muted-foreground">{formatBadgeDateTime(image.CreatedAt)}</span>
+                      <span className="w-full truncate text-[10px] font-medium text-foreground">{image.FileName || 'Image'}</span>
+                      <span className="text-[9px] text-muted-foreground">{formatBadgeDateTime(image.CreatedAt)}</span>
                     </div>
                   </a>
                 );
@@ -478,11 +478,11 @@ function IssueDetailsContent() {
 
 function SummaryItem({ label, value, icon: Icon }) {
   return (
-    <div className="flex items-center gap-2 rounded-md bg-muted/50 px-2.5 py-2">
-      <Icon className="size-4 shrink-0 text-primary" />
+    <div className="flex items-center gap-1.5 rounded-md bg-muted/50 px-2 py-1.5">
+      <Icon className="size-3.5 shrink-0 text-primary" />
       <div className="min-w-0">
-        <p className="text-sm font-bold leading-tight">{value}</p>
-        <p className="truncate text-[10px] text-muted-foreground">{label}</p>
+        <p className="text-xs font-bold leading-tight">{value}</p>
+        <p className="truncate text-[9px] text-muted-foreground">{label}</p>
       </div>
     </div>
   );
@@ -534,13 +534,13 @@ function ProgressTracker({ steps, rejected, handlers }) {
   useEffect(() => () => clearCloseTimer(), []);
 
   return (
-    <section className="relative rounded-lg border border-border bg-card p-2.5 sm:p-3">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">Current Progress</h3>
-        {rejected && <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive">PPC Rejected</span>}
+    <section className="relative rounded-lg border border-border bg-card p-2">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <h3 className="text-xs font-semibold">Current Progress</h3>
+        {rejected && <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] font-semibold text-destructive">PPC Rejected</span>}
       </div>
       <div className="lg:overflow-x-auto lg:pb-1">
-        <div className="grid grid-cols-2 gap-2 lg:flex lg:min-w-[620px] lg:items-start lg:gap-0">
+        <div className="grid grid-cols-2 gap-1.5 lg:flex lg:min-w-[560px] lg:items-start lg:gap-0">
           {steps.map((step, index) => {
             const Icon = step.state === 'complete' ? Check : step.state === 'rejected' ? CircleX : Circle;
             const iconClass = step.state === 'complete'
@@ -557,11 +557,11 @@ function ProgressTracker({ steps, rejected, handlers }) {
                 : 'bg-border';
             const stepContent = (
               <>
-                  <span className={`mx-auto flex size-7 items-center justify-center rounded-full border-2 ${iconClass}`}>
-                  <Icon className="size-3.5" />
+                  <span className={`mx-auto flex size-6 items-center justify-center rounded-full border-2 ${iconClass}`}>
+                  <Icon className="size-3" />
                 </span>
-                  <span className="mt-1 block text-[11px] font-semibold leading-tight lg:text-center">{step.label}</span>
-                  <span className={`mt-0.5 block max-w-full break-words text-[10px] ${step.state === 'rejected' ? 'text-destructive' : 'text-muted-foreground'} lg:truncate lg:text-center`}>{step.detail}</span>
+                  <span className="mt-0.5 block text-[10px] font-semibold leading-tight lg:text-center">{step.label}</span>
+                  <span className={`mt-0.5 block max-w-full break-words text-[9.5px] ${step.state === 'rejected' ? 'text-destructive' : 'text-muted-foreground'} lg:truncate lg:text-center`}>{step.detail}</span>
               </>
             );
             return (
@@ -621,13 +621,13 @@ function ProgressTracker({ steps, rejected, handlers }) {
 }
 
 function AssignmentTable({ handlers }) {
-  if (!handlers.length) return <div className="flex min-h-[140px] items-center justify-center"><EmptyState>No assignments found.</EmptyState></div>;
+  if (!handlers.length) return <div className="flex min-h-[100px] items-center justify-center"><EmptyState>No assignments found.</EmptyState></div>;
   return (
-    <div className="min-h-[140px] max-h-[280px] overflow-auto overscroll-contain">
-      <table className="w-full min-w-[360px] border-separate border-spacing-0 text-left text-[11px]">
-        <thead className="text-muted-foreground"><tr><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">#</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Assigned To</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Department</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Status</th></tr></thead>
+    <div className="min-h-[100px] max-h-[220px] overflow-auto overscroll-contain">
+      <table className="w-full min-w-[320px] border-separate border-spacing-0 text-left text-[10px]">
+        <thead className="text-muted-foreground"><tr><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">#</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Assigned To</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Department</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Status</th></tr></thead>
         <tbody className="divide-y divide-border/60">
-          {handlers.map((handler, index) => <tr key={handler.Id || handler.empId || handler.HandlerEmpId || index}><td className="px-1.5 py-2">{index + 1}</td><td className="px-1.5 py-2 font-medium">{handler.name || handler.HandlerName || handler.Name || handler.HandlerEmpId || '—'}</td><td className="px-1.5 py-2">{handler.department || handler.Department || handler.Position || '—'}</td><td className="px-1.5 py-2">{handler.status || handler.Status || '—'}</td></tr>)}
+          {handlers.map((handler, index) => <tr key={handler.Id || handler.empId || handler.HandlerEmpId || index}><td className="px-1.5 py-1">{index + 1}</td><td className="px-1.5 py-1 font-medium">{handler.name || handler.HandlerName || handler.Name || handler.HandlerEmpId || '—'}</td><td className="px-1.5 py-1">{handler.department || handler.Department || handler.Position || '—'}</td><td className="px-1.5 py-1">{handler.status || handler.Status || '—'}</td></tr>)}
         </tbody>
       </table>
     </div>
@@ -635,17 +635,17 @@ function AssignmentTable({ handlers }) {
 }
 
 function AttachmentTable({ files }) {
-  if (!files.length) return <div className="flex min-h-[200px] items-center justify-center"><EmptyState>No attachments uploaded.</EmptyState></div>;
+  if (!files.length) return <div className="flex min-h-[140px] items-center justify-center"><EmptyState>No attachments uploaded.</EmptyState></div>;
   return (
-    <div className="min-h-[200px] max-h-[360px] overflow-auto overscroll-contain">
-      <table className="w-full min-w-[540px] border-separate border-spacing-0 text-left text-[11px]">
-        <thead className="text-muted-foreground"><tr><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Stage</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">File Name</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Type</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Size</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Uploaded By</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5">Date</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1.5" /></tr></thead>
+    <div className="min-h-[140px] max-h-[280px] overflow-auto overscroll-contain">
+      <table className="w-full min-w-[500px] border-separate border-spacing-0 text-left text-[10px]">
+        <thead className="text-muted-foreground"><tr><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Stage</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">File Name</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Type</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Size</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Uploaded By</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Date</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1" /></tr></thead>
         <tbody className="divide-y divide-border/60">
           {files.map((file, index) => {
             const name = file.FileName || file.FilePath?.split('/').pop() || 'Attachment';
             const type = file.FileType || name.split('.').pop()?.toUpperCase() || 'File';
             const stage = getAttachmentStage(file.Tab);
-            return <tr key={file.Id || file.FilePath || index}><td className="whitespace-nowrap px-1.5 py-2"><span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${stage.badgeClass}`}>{stage.label}</span></td><td className="max-w-40 truncate px-1.5 py-2 font-medium" title={name}>{name}</td><td className="px-1.5 py-2">{type}</td><td className="whitespace-nowrap px-1.5 py-2">{formatFileSize(file.FileSize)}</td><td className="px-1.5 py-2">{file.CreatedBy || '—'}</td><td className="whitespace-nowrap px-1.5 py-2">{formatDate(file.CreatedAt)}</td><td className="px-1.5 py-2">{file.FilePath && <a href={file.FilePath} target="_blank" rel="noopener noreferrer" aria-label={`Open ${name}`} className="text-primary hover:underline"><ExternalLink className="size-3.5" /></a>}</td></tr>;
+            return <tr key={file.Id || file.FilePath || index}><td className="whitespace-nowrap px-1.5 py-1"><span className={`inline-flex rounded-full border px-1.5 py-0 text-[9px] font-semibold ${stage.badgeClass}`}>{stage.label}</span></td><td className="max-w-40 truncate px-1.5 py-1 font-medium" title={name}>{name}</td><td className="px-1.5 py-1">{type}</td><td className="whitespace-nowrap px-1.5 py-1">{formatFileSize(file.FileSize)}</td><td className="px-1.5 py-1">{file.CreatedBy || '—'}</td><td className="whitespace-nowrap px-1.5 py-1">{formatDate(file.CreatedAt)}</td><td className="px-1.5 py-1">{file.FilePath && <a href={file.FilePath} target="_blank" rel="noopener noreferrer" aria-label={`Open ${name}`} className="text-primary hover:underline"><ExternalLink className="size-3" /></a>}</td></tr>;
           })}
         </tbody>
       </table>
@@ -696,22 +696,22 @@ function ActivityList({ logs, attachments = [] }) {
             ? 'Issue Created'
             : log.FieldName || type.replace(/_/g, ' ') || 'Issue Activity';
         return (
-          <li key={log.Id || `${log.CreatedAt}-${index}`} className="flex gap-2.5 border-b border-border/60 py-2 last:border-0">
-            <span className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full ${presentation.color}`}><LogIcon className="size-4" /></span>
+          <li key={log.Id || `${log.CreatedAt}-${index}`} className="flex gap-2 border-b border-border/60 py-1.5 last:border-0">
+            <span className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full ${presentation.color}`}><LogIcon className="size-3.5" /></span>
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <p className="break-words text-xs font-semibold">{heading}</p>
+              <div className="flex flex-wrap items-center gap-1">
+                <p className="break-words text-[11px] font-semibold">{heading}</p>
                 {attachmentStage && (
-                  <span className={`inline-flex rounded-full border px-2 py-0.5 text-[9px] font-semibold ${attachmentStage.badgeClass}`}>
+                  <span className={`inline-flex rounded-full border px-1.5 py-0 text-[8.5px] font-semibold ${attachmentStage.badgeClass}`}>
                     {attachmentStage.label}
                   </span>
                 )}
               </div>
-              <p className="flex flex-wrap items-center gap-x-1 text-[11px] text-muted-foreground">
+              <p className="flex flex-wrap items-center gap-x-1 text-[10px] text-muted-foreground">
                 <span>{formatDateTime(log.CreatedAt)}</span>
-                {log.CreatedBy && <><span>·</span><UserRound className="size-3 shrink-0" /><span className="break-all">{log.CreatedBy}</span></>}
+                {log.CreatedBy && <><span>·</span><UserRound className="size-2.5 shrink-0" /><span className="break-all">{log.CreatedBy}</span></>}
               </p>
-              {log.Comment && <p className="mt-1 whitespace-pre-wrap break-words text-xs">{log.Comment}</p>}
+              {log.Comment && <p className="mt-0.5 whitespace-pre-wrap break-words text-[11px]">{log.Comment}</p>}
               {commentImages.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-2">
                   {commentImages.map((attachment) => (

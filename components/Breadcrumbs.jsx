@@ -33,11 +33,11 @@ export function Breadcrumbs() {
 
   return (
     <Breadcrumb className="hidden min-w-0 flex-1 md:block">
-      <BreadcrumbList className="min-w-0 flex-nowrap">
+      <BreadcrumbList className="min-w-0 flex-nowrap text-[11px] sm:gap-1.5">
         <BreadcrumbItem className="shrink-0">
           <BreadcrumbLink asChild>
             <Link href="/dashboard" className="flex items-center gap-1">
-              <Home className="size-3.5" />
+              <Home className="size-3" />
               <span className="hidden xl:inline">Home</span>
             </Link>
           </BreadcrumbLink>
@@ -50,7 +50,7 @@ export function Breadcrumbs() {
               <BreadcrumbSeparator />
               <BreadcrumbItem className="min-w-0">
                 {last ? (
-                  <BreadcrumbPage className="truncate">{item.title}</BreadcrumbPage>
+                  <BreadcrumbPage className="truncate font-medium">{item.title}</BreadcrumbPage>
                 ) : (
                   <BreadcrumbLink asChild>
                     <Link href={item.url} className="truncate">{item.title}</Link>

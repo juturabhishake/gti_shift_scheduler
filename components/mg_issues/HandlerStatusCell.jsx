@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import StatusPill from '@/components/ng_issues/StatusPill';
+import StatusPill from '@/components/mg_issues/StatusPill';
 
 export default function HandlerStatusCell({ row, allUsers = [] }) {
   const handlers = Array.isArray(row.HandlerStatuses) ? row.HandlerStatuses : [];
@@ -76,13 +76,13 @@ export default function HandlerStatusCell({ row, allUsers = [] }) {
         onMouseLeave={scheduleClose}
         onFocus={showPopup}
         onBlur={scheduleClose}
-        className="inline-flex cursor-help items-center gap-1.5 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        className="inline-flex cursor-help items-center gap-1 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
-        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${status === 'Closed' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'}`}>
+        <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${status === 'Closed' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'}`}>
           {status}
         </span>
         <span className="text-[10px] text-muted-foreground">
-          {closedCount}/{handlers.length} closed
+          {closedCount}/{handlers.length}
         </span>
       </span>
       {popup && typeof document !== 'undefined' && createPortal(

@@ -6,7 +6,7 @@ import { AppSidebar } from "./AppSidebar";
 import { AppNavbar } from "./AppNavbar";
 import { cn } from "@/lib/utils";
 import { getStoredAuth, redirectToLogin } from "@/lib/auth";
-import { IssuesProvider } from "@/app/ng_major_issues/context/IssuesContext";
+import { IssuesProvider } from "@/app/mg_major_issues/context/IssuesContext";
 
 export function AppShell({ children }) {
   const [collapsed, setCollapsed] = useState(false);
@@ -61,14 +61,14 @@ export function AppShell({ children }) {
       <div
         className={cn(
           "flex h-dvh min-h-0 flex-col transition-all duration-300",
-          collapsed ? "md:pl-[5.5rem]" : "md:pl-[17.5rem]"
+          collapsed ? "md:pl-[4.25rem]" : "md:pl-[15rem]"
         )}
       >
         <AppNavbar collapsed={collapsed} onToggleSidebar={() => setCollapsed((v) => !v)} />
         <main
           key={pathname}
-          style={{ width: isDesktop ? `calc(100vw - ${collapsed ? "5.5rem" : "17.5rem"})` : "100%" }}
-          className="animate-fade-up mt-[4.0rem] h-[calc(100dvh-4rem)] min-h-0 min-w-0 flex-none overflow-y-auto px-4 pb-4 pt-4 md:h-[calc(100dvh-5.25rem)] md:px-1 md:pb-5"
+          style={{ width: isDesktop ? `calc(100vw - ${collapsed ? "4.25rem" : "15rem"})` : "100%" }}
+          className="animate-fade-up mt-[3.25rem] h-[calc(100dvh-3.25rem)] min-h-0 min-w-0 flex-none overflow-y-auto px-2 pb-2 pt-2 md:h-[calc(100dvh-3.5rem)] md:px-1 md:pb-2"
         >
           {children}
         </main>
@@ -76,7 +76,7 @@ export function AppShell({ children }) {
     </div>
   );
 
-  if (pathname?.startsWith("/ng_major_issues")) {
+  if (pathname?.startsWith("/mg_major_issues")) {
     return <IssuesProvider>{shell}</IssuesProvider>;
   }
 

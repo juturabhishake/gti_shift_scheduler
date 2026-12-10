@@ -31,11 +31,11 @@ import {
   Trash2
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useIssues } from '@/app/ng_major_issues/context/IssuesContext';
-import Combobox from '@/components/ng_issues/Combobox';
-import MultiSelectCombobox from '@/components/ng_issues/MultiSelectCombobox';
-import SectionAttachmentBox from '@/components/ng_issues/SectionAttachmentBox';
-import StatusPill from '@/components/ng_issues/StatusPill';
+import { useIssues } from '@/app/mg_major_issues/context/IssuesContext';
+import Combobox from '@/components/mg_issues/Combobox';
+import MultiSelectCombobox from '@/components/mg_issues/MultiSelectCombobox';
+import SectionAttachmentBox from '@/components/mg_issues/SectionAttachmentBox';
+import StatusPill from '@/components/mg_issues/StatusPill';
 import { useAccessCheck } from "@/lib/useAccessCheck";
 import { useAdminAccessCheck } from "@/lib/checkAdmin";
 import { decryptId } from "@/lib/crypto";
@@ -496,7 +496,7 @@ function IssueFormContent() {
   const idParam = rawIdParam ? decryptId(rawIdParam) : null;
   const issueNumberParam = searchParams.get('issueNumber')?.trim() || null;
   const returnToParam = searchParams.get('returnTo');
-  const returnToPath = returnToParam === 'history' ? '/ng_major_issues/history' : '/ng_major_issues/view';
+  const returnToPath = returnToParam === 'history' ? '/mg_major_issues/history' : '/mg_major_issues/view';
   const isEditMode = Boolean(idParam || issueNumberParam);
   const PAGE_ID_FOR_THIS_FORM = 2034;
   
@@ -1484,7 +1484,7 @@ function IssueFormContent() {
       }
       toast.success('Issue deleted successfully');
       setShowDeleteModal(false);
-      router.push('/ng_major_issues/view');
+      router.push('/mg_major_issues/view');
     } catch (err) {
       toast.error(err.message || 'Failed to delete issue');
       setDeletingIssue(false);

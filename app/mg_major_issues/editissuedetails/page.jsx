@@ -34,10 +34,10 @@ import { decryptId } from '@/lib/crypto';
 import { getStoredAuth } from '@/lib/auth';
 import { useAccessCheck } from '@/lib/useAccessCheck';
 import { useAdminAccessCheck } from '@/lib/checkAdmin';
-import { useIssues } from '@/app/ng_major_issues/context/IssuesContext';
-import Combobox from '@/components/ng_issues/Combobox';
-import SectionAttachmentBox from '@/components/ng_issues/SectionAttachmentBox';
-import AssignedHeadsCard from '@/components/ng_issues/AssignedHeadsCard';
+import { useIssues } from '@/app/mg_major_issues/context/IssuesContext';
+import Combobox from '@/components/mg_issues/Combobox';
+import SectionAttachmentBox from '@/components/mg_issues/SectionAttachmentBox';
+import AssignedHeadsCard from '@/components/mg_issues/AssignedHeadsCard';
 import {
   getAttachmentStage,
   isImageAttachment,
@@ -54,7 +54,7 @@ const TABS = [
 ];
 
 const INPUT_CLASS =
-  'h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:cursor-not-allowed disabled:bg-muted/50 disabled:text-muted-foreground';
+  'h-7 w-full rounded-md border border-border bg-background px-2 text-[11px] text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:cursor-not-allowed disabled:bg-muted/50 disabled:text-muted-foreground';
 
 function dateValue(value) {
   return value ? String(value).split('T')[0] : '';
@@ -96,18 +96,18 @@ function periodBetween(start, end) {
 function Field({ label, children, wide = false, hint }) {
   return (
     <div className={`min-w-0 ${wide ? '@xs:col-span-2 @2xl:col-span-3' : ''}`}>
-      <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+      <label className="mb-0.5 block text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
         {label}
       </label>
       {children}
-      {hint && <p className="mt-1 text-[10px] text-muted-foreground">{hint}</p>}
+      {hint && <p className="mt-0.5 text-[9px] text-muted-foreground">{hint}</p>}
     </div>
   );
 }
 
 function ReadValue({ value, multiline = false }) {
   return (
-    <div className={`min-h-9 rounded-lg border border-border/70 bg-muted/30 px-2.5 py-2 text-xs text-foreground ${multiline ? 'max-h-28 overflow-y-auto whitespace-pre-wrap break-words' : 'break-words'}`}>
+    <div className={`min-h-7 rounded-md border border-border/70 bg-muted/30 px-2 py-1 text-[11px] text-foreground ${multiline ? 'max-h-24 overflow-y-auto whitespace-pre-wrap break-words' : 'break-words'}`}>
       {value || '—'}
     </div>
   );
@@ -115,13 +115,13 @@ function ReadValue({ value, multiline = false }) {
 
 function StatCard({ icon: Icon, label, value }) {
   return (
-    <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-background/80 p-2.5">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-        <Icon className="size-4" />
+    <div className="flex items-center gap-1.5 rounded-md border border-border/70 bg-background/80 px-2 py-1.5">
+      <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+        <Icon className="size-3.5" />
       </span>
       <span className="min-w-0">
-        <span className="block text-[10px] text-muted-foreground">{label}</span>
-        <span className="block truncate text-xs font-semibold text-foreground">{value}</span>
+        <span className="block text-[9px] text-muted-foreground leading-tight">{label}</span>
+        <span className="block truncate text-[11px] font-semibold text-foreground">{value}</span>
       </span>
     </div>
   );
@@ -141,15 +141,15 @@ function SaveActionButton({ feedback = 'idle', label, compact = false, className
       ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90'
       : 'bg-primary text-primary-foreground hover:bg-primary/90';
   const stateLabel = feedback === 'success' ? 'Saved' : feedback === 'error' ? 'Error' : label;
-  const sizeClass = compact ? 'h-8 px-2.5 text-[11px]' : 'h-9 px-3 text-xs';
+  const sizeClass = compact ? 'h-6 px-2 text-[10px]' : 'h-7 px-2.5 text-[11px]';
 
   return (
     <button
       type="button"
       {...props}
-      className={`inline-flex ${sizeClass} items-center gap-1.5 rounded-lg font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${stateClass} ${className}`}
+      className={`inline-flex ${sizeClass} items-center gap-1 rounded-md font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${stateClass} ${className}`}
     >
-      <Icon className={`size-3.5 ${feedback === 'loading' ? 'animate-spin' : ''} ${feedback === 'success' ? 'animate-pulse' : ''}`} />
+      <Icon className={`size-3 ${feedback === 'loading' ? 'animate-spin' : ''} ${feedback === 'success' ? 'animate-pulse' : ''}`} />
       {stateLabel}
     </button>
   );
@@ -333,9 +333,9 @@ function EditIssueDetailsContent() {
   const encryptedId = searchParams.get('id') || '';
   const id = encryptedId ? decryptId(encryptedId) : null;
   const from = searchParams.get('from') === 'history' ? 'history' : 'view';
-  const returnPath = from === 'history' ? '/ng_major_issues/history' : '/ng_major_issues/view';
+  const returnPath = from === 'history' ? '/mg_major_issues/history' : '/mg_major_issues/view';
   const detailsPath = encryptedId
-    ? `/ng_major_issues/details?id=${encodeURIComponent(encryptedId)}&from=${from}`
+    ? `/mg_major_issues/details?id=${encodeURIComponent(encryptedId)}&from=${from}`
     : returnPath;
   const { isLoading: isAccessLoading, hasAccess } = useAccessCheck(2034);
   const { isLoading: isAdminLoading, hasAccess: isAdmin } = useAdminAccessCheck(2034);
@@ -898,15 +898,15 @@ function EditIssueDetailsContent() {
 
   const handleLabels = ['Open', 'In Progress', 'Closed', 'Terminated'];
   const detailsPanel = (
-    <section className="min-w-0 overflow-hidden rounded-xl border border-border bg-card shadow-sm lg:col-start-3 lg:row-start-1 lg:flex lg:h-full lg:min-h-0 lg:flex-col">
-      <div className="flex items-center justify-between gap-2 border-b border-border/70 px-3 py-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <FileText className="size-4" />
+    <section className="min-w-0 overflow-hidden rounded-lg border border-border bg-card shadow-xs lg:col-start-3 lg:row-start-1 lg:flex lg:h-full lg:min-h-0 lg:flex-col">
+      <div className="flex items-center justify-between gap-2 border-b border-border/70 px-2.5 py-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+            <FileText className="size-3.5" />
           </span>
           <div className="min-w-0">
-            <h2 className="text-sm font-bold">Issue Details</h2>
-            <p className="truncate text-[10px] text-muted-foreground">{issueNumber}</p>
+            <h2 className="text-xs font-bold leading-tight">Issue Details</h2>
+            <p className="truncate text-[9px] text-muted-foreground">{issueNumber}</p>
           </div>
         </div>
         {canEditDetails && (
@@ -920,23 +920,23 @@ function EditIssueDetailsContent() {
           />
         )}
       </div>
-      <div className="@container min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
-        <div className="grid grid-cols-2 gap-2">
+      <div className="@container min-h-0 flex-1 space-y-2 overflow-y-auto p-2.5">
+        <div className="grid grid-cols-2 gap-1.5">
           <StatCard icon={ShieldCheck} label="Status" value={isClosed ? 'Closed' : issue.SubmissionStatus || 'Open'} />
           <StatCard icon={CalendarDays} label="Target date" value={dateLabel(issue.ExpectedTargetDate)} />
         </div>
         {!canEditDetails && !isAdmin && (
-          <div className="flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-2 text-[10px] text-amber-800 dark:text-amber-200">
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+          <div className="flex items-start gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-1.5 text-[10px] text-amber-800 dark:text-amber-200">
+            <AlertTriangle className="mt-0.5 size-3 shrink-0" />
             <span>{isClosed ? 'Issue is closed. Details are read-only.' : 'You can view these details, but do not have edit access.'}</span>
           </div>
         )}
         {isAdmin && (
-          <p className="rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-2 text-[10px] font-medium text-primary">
+          <p className="rounded-md border border-primary/20 bg-primary/5 px-2 py-1 text-[9px] font-medium text-primary">
             Admin access · full issue detail editing
           </p>
         )}
-        <div className="grid grid-cols-1 gap-2.5 @xs:grid-cols-2 @2xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-1.5 @xs:grid-cols-2 @2xl:grid-cols-3">
           <Field label="Issue Number">
             <ReadValue value={issue.IssueNumber} />
           </Field>
@@ -947,31 +947,31 @@ function EditIssueDetailsContent() {
             <ReadValue value={timeValue(issue.TimeRaised)} />
           </Field>
           <Field label="Raised Section">
-            {isAdmin ? <Combobox options={dropdowns.RaisedSection || []} value={issue.RaisedSection || ''} onChange={(value) => updateIssue('RaisedSection', value)} /> : <ReadValue value={issue.RaisedSection} />}
+            {isAdmin ? <Combobox className="h-7 text-[11px]" options={dropdowns.RaisedSection || []} value={issue.RaisedSection || ''} onChange={(value) => updateIssue('RaisedSection', value)} /> : <ReadValue value={issue.RaisedSection} />}
           </Field>
           <Field label="Sub Section">
-            {isAdmin ? <Combobox options={dropdowns.SubSection || []} value={issue.SubSection || ''} onChange={(value) => updateIssue('SubSection', value)} /> : <ReadValue value={issue.SubSection} />}
+            {isAdmin ? <Combobox className="h-7 text-[11px]" options={dropdowns.SubSection || []} value={issue.SubSection || ''} onChange={(value) => updateIssue('SubSection', value)} /> : <ReadValue value={issue.SubSection} />}
           </Field>
           <Field label="Raised Person">
             <ReadValue value={issue.RaisedPersonName ? `${issue.RaisedPersonName} (${issue.RaisedPersonId || ''})` : issue.RaisedPersonId} />
           </Field>
           <Field label="Type of Request">
-            {isAdmin ? <Combobox options={dropdowns.TypeOfRequest || []} value={issue.TypeOfRequest || ''} onChange={(value) => updateIssue('TypeOfRequest', value)} /> : <ReadValue value={issue.TypeOfRequest} />}
+            {isAdmin ? <Combobox className="h-7 text-[11px]" options={dropdowns.TypeOfRequest || []} value={issue.TypeOfRequest || ''} onChange={(value) => updateIssue('TypeOfRequest', value)} /> : <ReadValue value={issue.TypeOfRequest} />}
           </Field>
           <Field label="Effects On">
-            {isAdmin ? <Combobox options={dropdowns.EffectsOn || []} value={issue.EffectsOn || ''} onChange={(value) => updateIssue('EffectsOn', value)} /> : <ReadValue value={issue.EffectsOn} />}
+            {isAdmin ? <Combobox className="h-7 text-[11px]" options={dropdowns.EffectsOn || []} value={issue.EffectsOn || ''} onChange={(value) => updateIssue('EffectsOn', value)} /> : <ReadValue value={issue.EffectsOn} />}
           </Field>
           <Field label="Description" wide>
             {isAdmin
-              ? <textarea value={issue.Description || ''} onChange={(event) => updateIssue('Description', event.target.value)} rows={4} className={`${INPUT_CLASS} h-auto max-h-36 min-h-20 resize-y overflow-y-auto py-2`} />
+              ? <textarea value={issue.Description || ''} onChange={(event) => updateIssue('Description', event.target.value)} rows={3} className={`${INPUT_CLASS} h-auto max-h-28 min-h-14 resize-y overflow-y-auto py-1.5`} />
               : <ReadValue value={issue.Description} multiline />}
           </Field>
           <Field label="Responsible Section">
-            {isAdmin ? <Combobox options={dropdowns.ResponsibleSection || []} value={issue.ResponsibleSection || ''} onChange={(value) => updateIssue('ResponsibleSection', value)} /> : <ReadValue value={issue.ResponsibleSection} />}
+            {isAdmin ? <Combobox className="h-7 text-[11px]" options={dropdowns.ResponsibleSection || []} value={issue.ResponsibleSection || ''} onChange={(value) => updateIssue('ResponsibleSection', value)} /> : <ReadValue value={issue.ResponsibleSection} />}
           </Field>
           <Field label="First Level Contact">
             {isAdmin
-              ? <Combobox options={userOptions} value={String(issue.FirstLevelInformedId || '')} onChange={(value) => {
+              ? <Combobox className="h-7 text-[11px]" options={userOptions} value={String(issue.FirstLevelInformedId || '')} onChange={(value) => {
                 const user = allUsers.find((item) => String(item.EmployeeId) === value);
                 setIssue((current) => ({ ...current, FirstLevelInformedId: value, FirstLevelInformedName: user?.Username || user?.FullName || '' }));
               }} placeholder="Select contact" />
@@ -993,9 +993,9 @@ function EditIssueDetailsContent() {
           </Field>
         </div>
         {(isAssignedHead || isPPC || isAdmin) && (
-          <div className="space-y-2 rounded-xl border border-border/80 bg-muted/20 p-2.5">
-            <p className="text-[11px] font-semibold text-foreground">Quick Task Status</p>
-            <div className="grid grid-cols-1 gap-2 @xs:grid-cols-2">
+          <div className="space-y-1.5 rounded-lg border border-border/80 bg-muted/20 p-2">
+            <p className="text-[10px] font-semibold text-foreground">Quick Task Status</p>
+            <div className="grid grid-cols-1 gap-1.5 @xs:grid-cols-2">
               {isAssignedHead && (() => {
                 const myHandler = handlers.find(
                   (item) => String(item.HandlerEmpId || '').trim().toUpperCase() === currentEmpId.toUpperCase()
@@ -1011,6 +1011,7 @@ function EditIssueDetailsContent() {
                     hint={!canUpdateMyStatus && !isClosed ? 'Unlocks after PPC closes status.' : undefined}
                   >
                     <Combobox
+                      className="h-7 text-[11px]"
                       options={handleLabels}
                       value={myHandler.Status || 'Open'}
                       disabled={!canUpdateMyStatus}
@@ -1026,6 +1027,7 @@ function EditIssueDetailsContent() {
                   hint={!canEditPpcTaskStatus && !isClosed ? 'Submit PPC Review to update.' : undefined}
                 >
                   <Combobox
+                    className="h-7 text-[11px]"
                     options={dropdowns.TaskCompletionStatusByPPC || handleLabels}
                     value={issue.TaskCompletionStatusByPPC || ''}
                     disabled={!canEditPpcTaskStatus || Boolean(saving)}
@@ -1042,7 +1044,7 @@ function EditIssueDetailsContent() {
             </div>
           </div>
         )}
-        <div className="border-t border-border/70 pt-3">
+        <div className="border-t border-border/70 pt-2">
           <SectionAttachmentBox
             title="Issue Detail Files (Optional)"
             description="Initial report attachments (optional)."
@@ -1076,70 +1078,70 @@ function EditIssueDetailsContent() {
   }
 
   return (
-    <main className="mx-auto w-full min-w-0 space-y-3 p-2 sm:p-2 [&_button]:cursor-pointer [&_button:disabled]:cursor-not-allowed">
-      <header className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5">
+    <main className="mx-auto w-full min-w-0 space-y-2 p-2 [&_button]:cursor-pointer [&_button:disabled]:cursor-not-allowed">
+      <header className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5">
         <div className="flex min-w-0 items-center gap-2">
-          <button type="button" onClick={() => router.push(detailsPath)} aria-label="Back to issue details" className="rounded-lg border border-border p-2 text-muted-foreground hover:bg-muted hover:text-foreground">
-            <ArrowLeft className="size-4" />
+          <button type="button" onClick={() => router.push(detailsPath)} aria-label="Back to issue details" className="rounded-md border border-border p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+            <ArrowLeft className="size-3.5" />
           </button>
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-base font-bold tracking-tight">Issue {issueNumber}</h1>
-              <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${isClosed ? 'bg-emerald-500/10 text-emerald-600' : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'}`}>{isClosed ? 'Closed' : 'Open'}</span>
-              {isAdmin && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">Admin</span>}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h1 className="truncate text-sm font-bold tracking-tight">Issue {issueNumber}</h1>
+              <span className={`rounded-full px-1.5 py-0.2 text-[9px] font-semibold ${isClosed ? 'bg-emerald-500/10 text-emerald-600' : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'}`}>{isClosed ? 'Closed' : 'Open'}</span>
+              {isAdmin && <span className="rounded-full bg-primary/10 px-1.5 py-0.2 text-[9px] font-semibold text-primary">Admin</span>}
             </div>
-            <p className="truncate text-[11px] text-muted-foreground">{issue.Description || 'Issue edit workspace'}</p>
+            <p className="truncate text-[10px] text-muted-foreground">{issue.Description || 'Issue edit workspace'}</p>
           </div>
         </div>
-        <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
-          <span className="hidden items-center gap-1 sm:inline-flex"><CalendarDays className="size-3.5" />Raised {dateLabel(issue.DateRaised)}</span>
-          <span className="rounded-md border border-border px-2 py-1">ID #{issue.Id}</span>
+        <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+          <span className="hidden items-center gap-1 sm:inline-flex"><CalendarDays className="size-3" />Raised {dateLabel(issue.DateRaised)}</span>
+          <span className="rounded border border-border px-1.5 py-0.5 text-[10px]">ID #{issue.Id}</span>
         </div>
       </header>
 
       <div
         ref={layoutRef}
-        className="grid min-w-0 grid-cols-1 gap-3 lg:h-[calc(100dvh-12rem)] lg:min-h-[480px] lg:grid-cols-[minmax(0,var(--workspace-width))_8px_minmax(360px,var(--details-width))] lg:grid-rows-[minmax(0,1fr)] lg:items-stretch lg:gap-0"
+        className="grid min-w-0 grid-cols-1 gap-2 lg:h-[calc(100dvh-8rem)] lg:min-h-[460px] lg:grid-cols-[minmax(0,var(--workspace-width))_6px_minmax(320px,var(--details-width))] lg:grid-rows-[minmax(0,1fr)] lg:items-stretch lg:gap-0"
         style={{ '--workspace-width': `${100 - detailsWidth}fr`, '--details-width': `${detailsWidth}fr` }}
       >
         {detailsPanel}
-        <section className="min-w-0 overflow-hidden rounded-xl border border-border bg-card shadow-sm lg:col-start-1 lg:row-start-1 lg:flex lg:h-full lg:min-h-0 lg:flex-col">
-          <nav className="flex gap-1 overflow-x-auto border-b border-border/70 bg-muted/20 p-1.5" aria-label="Issue edit sections">
+        <section className="min-w-0 overflow-hidden rounded-lg border border-border bg-card shadow-xs lg:col-start-1 lg:row-start-1 lg:flex lg:h-full lg:min-h-0 lg:flex-col">
+          <nav className="flex gap-1 overflow-x-auto border-b border-border/70 bg-muted/20 p-1" aria-label="Issue edit sections">
             {TABS.map(({ id: tabId, label, icon: Icon }) => (
               <button
                 key={tabId}
                 type="button"
                 onClick={() => setActiveTab(tabId)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-2 text-[11px] font-semibold transition-colors sm:px-3 ${activeTab === tabId ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-background hover:text-foreground'}`}
+                className={`inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1.5 text-[10px] font-semibold transition-colors sm:px-2.5 ${activeTab === tabId ? 'bg-primary text-primary-foreground shadow-xs' : 'text-muted-foreground hover:bg-background hover:text-foreground'}`}
               >
-                <Icon className="size-3.5" />
+                <Icon className="size-3" />
                 <span>{label}</span>
-                {tabId === 'attachments' && <span className="rounded-full bg-background/20 px-1.5 text-[9px]">{attachments.length}</span>}
-                {tabId === 'activity' && <span className="rounded-full bg-background/20 px-1.5 text-[9px]">{logs.length}</span>}
+                {tabId === 'attachments' && <span className="rounded-full bg-background/20 px-1 text-[9px]">{attachments.length}</span>}
+                {tabId === 'activity' && <span className="rounded-full bg-background/20 px-1 text-[9px]">{logs.length}</span>}
               </button>
             ))}
           </nav>
-          <div className={activeTab === 'activity' ? '@container flex min-h-0 flex-1 flex-col overflow-hidden p-3 sm:p-4' : '@container min-h-0 flex-1 space-y-3 overflow-y-auto p-3 sm:p-4'}>
+          <div className={activeTab === 'activity' ? '@container flex min-h-0 flex-1 flex-col overflow-hidden p-2.5 sm:p-3' : '@container min-h-0 flex-1 space-y-2.5 overflow-y-auto p-2.5 sm:p-3'}>
             {activeTab === 'activity' && (
-              <section className="flex min-h-0 flex-1 flex-col gap-3">
+              <section className="flex min-h-0 flex-1 flex-col gap-2">
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="text-sm font-bold">Activity & Conversation</h2>
+                    <h2 className="text-xs font-bold">Activity & Conversation</h2>
                     <p className="text-[10px] text-muted-foreground">Comments, issue creation, and field changes appear in the history.</p>
                   </div>
-                  <div className="flex rounded-lg border border-border bg-background p-0.5">
+                  <div className="flex rounded-md border border-border bg-background p-0.5">
                     {[['comments', 'Comments'], ['activity', 'Activity'], ['all', 'All']].map(([value, label]) => (
-                      <button key={value} type="button" onClick={() => setLogFilter(value)} className={`rounded-md px-2 py-1 text-[10px] font-semibold ${logFilter === value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}>{label}</button>
+                      <button key={value} type="button" onClick={() => setLogFilter(value)} className={`rounded px-2 py-0.5 text-[10px] font-semibold ${logFilter === value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}>{label}</button>
                     ))}
                   </div>
                 </div>
-                <div className="shrink-0 rounded-xl border border-border bg-background/70 p-3">
-                    {!canPostComment && <p className="mb-2 flex items-center gap-1.5 text-[10px] text-amber-700 dark:text-amber-300"><AlertTriangle className="size-3.5" />{ppcStatusLockReason || 'Work notes are unavailable for this issue.'}</p>}
-                    <textarea value={comment} onChange={(event) => setComment(event.target.value)} disabled={!canPostComment || postingComment || Boolean(commentLogId)} rows={3} placeholder="Write a comment or attach files…" className="w-full resize-y rounded-lg border border-border bg-card p-2.5 text-xs outline-none focus:border-primary disabled:opacity-60" />
+                <div className="shrink-0 rounded-lg border border-border bg-background/70 p-2">
+                    {!canPostComment && <p className="mb-1.5 flex items-center gap-1 text-[10px] text-amber-700 dark:text-amber-300"><AlertTriangle className="size-3" />{ppcStatusLockReason || 'Work notes are unavailable for this issue.'}</p>}
+                    <textarea value={comment} onChange={(event) => setComment(event.target.value)} disabled={!canPostComment || postingComment || Boolean(commentLogId)} rows={2} placeholder="Write a comment or attach files…" className="w-full resize-y rounded-md border border-border bg-card p-2 text-[11px] outline-none focus:border-primary disabled:opacity-60" />
                     <input ref={commentFileRef} type="file" multiple className="hidden" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.gif,.webp,.bmp" disabled={!canPostComment || postingComment} onChange={(event) => selectFiles(event, setCommentFiles, true)} />
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                      <button type="button" onClick={() => commentFileRef.current?.click()} disabled={!canPostComment || postingComment} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-2.5 text-[10px] font-semibold hover:bg-muted disabled:opacity-50"><Plus className="size-3.5" />Attach files</button>
-                      <button type="button" onClick={postComment} disabled={!canPostComment || postingComment || (!comment.trim() && !commentFiles.length)} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-[10px] font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">{postingComment ? <Loader2 className="size-3.5 animate-spin" /> : <MessageSquare className="size-3.5" />}Post comment</button>
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                      <button type="button" onClick={() => commentFileRef.current?.click()} disabled={!canPostComment || postingComment} className="inline-flex h-6 items-center gap-1 rounded-md border border-border px-2 text-[10px] font-semibold hover:bg-muted disabled:opacity-50"><Plus className="size-3" />Attach files</button>
+                      <button type="button" onClick={postComment} disabled={!canPostComment || postingComment || (!comment.trim() && !commentFiles.length)} className="inline-flex h-6 items-center gap-1 rounded-md bg-primary px-2.5 text-[10px] font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">{postingComment ? <Loader2 className="size-3 animate-spin" /> : <MessageSquare className="size-3" />}Post comment</button>
                     </div>
                     {commentFiles.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-1.5">
@@ -1323,13 +1325,13 @@ function EditIssueDetailsContent() {
             )}
 
             {activeTab === 'ppc' && (
-              <section className="space-y-3">
-                <div className="flex items-center gap-2"><span className="flex size-8 items-center justify-center rounded-lg bg-violet-500/10 text-violet-600"><ClipboardCheck className="size-4" /></span><div><h2 className="text-sm font-bold">PPC Review</h2><p className="text-[10px] text-muted-foreground">Priority, target date, and submission state.</p></div></div>
-                {!canEditPpc && !isAdmin && <p className="flex items-center gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-2.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3.5 shrink-0" />{ppcLockReason}</p>}
-                <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @4xl:grid-cols-3">
-                  <Field label="Priority Category">{canEditPpc ? <Combobox options={dropdowns.PriorityCategory || []} value={issue.PriorityCategory || ''} onChange={(value) => updateIssue('PriorityCategory', value)} /> : <ReadValue value={issue.PriorityCategory} />}</Field>
+              <section className="space-y-2">
+                <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-violet-500/10 text-violet-600"><ClipboardCheck className="size-3.5" /></span><div><h2 className="text-xs font-bold">PPC Review</h2><p className="text-[10px] text-muted-foreground">Priority, target date, and submission state.</p></div></div>
+                {!canEditPpc && !isAdmin && <p className="flex items-center gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3 shrink-0" />{ppcLockReason}</p>}
+                <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">
+                  <Field label="Priority Category">{canEditPpc ? <Combobox className="h-7 text-[11px]" options={dropdowns.PriorityCategory || []} value={issue.PriorityCategory || ''} onChange={(value) => updateIssue('PriorityCategory', value)} /> : <ReadValue value={issue.PriorityCategory} />}</Field>
                   <Field label="Expected Target Date">{canEditPpc ? <input type="date" value={dateValue(issue.ExpectedTargetDate)} onChange={(event) => { const target = event.target.value; setIssue((current) => ({ ...current, ExpectedTargetDate: target, TaskCompletionPeriod: periodBetween(target, current.ActualTaskCompletionDate) })); }} className={INPUT_CLASS} /> : <ReadValue value={dateLabel(issue.ExpectedTargetDate)} />}</Field>
-                  <Field label="Submission Status">{canEditPpc ? <Combobox options={dropdowns.SubmissionStatus || []} value={issue.SubmissionStatus || ''} onChange={(value) => updateIssue('SubmissionStatus', value)} /> : <ReadValue value={issue.SubmissionStatus} />}</Field>
+                  <Field label="Submission Status">{canEditPpc ? <Combobox className="h-7 text-[11px]" options={dropdowns.SubmissionStatus || []} value={issue.SubmissionStatus || ''} onChange={(value) => updateIssue('SubmissionStatus', value)} /> : <ReadValue value={issue.SubmissionStatus} />}</Field>
                   <Field label="Submitted At"><ReadValue value={dateTimeLabel(issue.PpcSubmittedAt || issue.ppcsubmittedat)} /></Field>
                 </div>
                 <SectionAttachmentBox
@@ -1342,16 +1344,17 @@ function EditIssueDetailsContent() {
                   deletingId={deletingId}
                   onUpload={(files) => uploadSectionFiles(files, 'PPC', canEditPpc, ppcLockReason)}
                   onDelete={deleteAttachment}
+                  compact
                 />
                 {canEditPpc && <div className="flex justify-end"><SaveActionButton onClick={() => saveFields('ppc', { PriorityCategory: issue.PriorityCategory, ExpectedTargetDate: dateValue(issue.ExpectedTargetDate), SubmissionStatus: issue.SubmissionStatus }, 'PPC review saved.', ['PriorityCategory', 'ExpectedTargetDate', 'SubmissionStatus'])} disabled={Boolean(saving)} feedback={saveFeedback.ppc || 'idle'} label="Save PPC review" /></div>}
               </section>
             )}
 
             {activeTab === 'handler' && (
-              <section className="space-y-4">
-                <div className="flex items-center gap-2"><span className="flex size-8 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600"><Wrench className="size-4" /></span><div><h2 className="text-sm font-bold">Handler Work</h2><p className="text-[10px] text-muted-foreground">Execution targets and actual completion.</p></div></div>
-                {!canEditHandler && !isAdmin && <p className="flex items-center gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-2.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3.5 shrink-0" />{handlerLockReason}</p>}
-                <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @4xl:grid-cols-3">
+              <section className="space-y-2.5">
+                <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-sky-500/10 text-sky-600"><Wrench className="size-3.5" /></span><div><h2 className="text-xs font-bold">Handler Work</h2><p className="text-[10px] text-muted-foreground">Execution targets and actual completion.</p></div></div>
+                {!canEditHandler && !isAdmin && <p className="flex items-center gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3 shrink-0" />{handlerLockReason}</p>}
+                <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">
                   <Field label="Handler Given Target">{canEditHandler ? <input type="date" value={dateValue(issue.HandlerGivenTarget)} onChange={(event) => updateIssue('HandlerGivenTarget', event.target.value)} className={INPUT_CLASS} /> : <ReadValue value={dateLabel(issue.HandlerGivenTarget)} />}</Field>
                   <Field label="Actual Completion Date">{canEditHandler ? <input type="date" value={dateValue(issue.ActualTaskCompletionDate)} onChange={(event) => { const actual = event.target.value; setIssue((current) => ({ ...current, ActualTaskCompletionDate: actual, TaskCompletionPeriod: periodBetween(current.ExpectedTargetDate, actual) })); }} className={INPUT_CLASS} /> : <ReadValue value={dateLabel(issue.ActualTaskCompletionDate)} />}</Field>
                   <Field label="Completion Period"><ReadValue value={periodBetween(issue.ExpectedTargetDate, issue.ActualTaskCompletionDate)} /></Field>
@@ -1366,36 +1369,37 @@ function EditIssueDetailsContent() {
                   deletingId={deletingId}
                   onUpload={(files) => uploadSectionFiles(files, 'HANDLER', canEditHandler, handlerLockReason)}
                   onDelete={deleteAttachment}
+                  compact
                 />
                 {canEditHandler && <div className="flex justify-end"><SaveActionButton onClick={() => saveFields('handler', { HandlerGivenTarget: dateValue(issue.HandlerGivenTarget), ActualTaskCompletionDate: dateValue(issue.ActualTaskCompletionDate) }, 'Handler targets saved.', ['HandlerGivenTarget', 'ActualTaskCompletionDate'])} disabled={Boolean(saving)} feedback={saveFeedback.handler || 'idle'} label="Save handler work" /></div>}
               </section>
             )}
 
             {activeTab === 'taskStatus' && (
-              <section className="space-y-4">
-                <div className="flex items-center gap-2"><span className="flex size-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600"><CheckCircle2 className="size-4" /></span><div><h2 className="text-sm font-bold">Task Completion Status</h2><p className="text-[10px] text-muted-foreground">PPC status closes first, then assigned handlers update their status and verification files.</p></div></div>
-                {!canEditPpcTaskStatus && !isAdmin && <p className="flex items-center gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-2.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3.5 shrink-0" />{taskStatusLockReason}</p>}
-                <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @4xl:grid-cols-3">
+              <section className="space-y-2.5">
+                <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-600"><CheckCircle2 className="size-3.5" /></span><div><h2 className="text-xs font-bold">Task Completion Status</h2><p className="text-[10px] text-muted-foreground">PPC status closes first, then assigned handlers update their status and verification files.</p></div></div>
+                {!canEditPpcTaskStatus && !isAdmin && <p className="flex items-center gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3 shrink-0" />{taskStatusLockReason}</p>}
+                <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">
                   <Field label="Task Completion Status by PPC">
                     {canEditPpcTaskStatus
-                      ? <Combobox options={dropdowns.TaskCompletionStatusByPPC || handleLabels} value={issue.TaskCompletionStatusByPPC || ''} disabled={Boolean(saving)} onChange={(value) => { updateIssue('TaskCompletionStatusByPPC', value); if (value) saveFields('taskStatus', { TaskCompletionStatusByPPC: value }, 'PPC task status saved.'); }} />
+                      ? <Combobox className="h-7 text-[11px]" options={dropdowns.TaskCompletionStatusByPPC || handleLabels} value={issue.TaskCompletionStatusByPPC || ''} disabled={Boolean(saving)} onChange={(value) => { updateIssue('TaskCompletionStatusByPPC', value); if (value) saveFields('taskStatus', { TaskCompletionStatusByPPC: value }, 'PPC task status saved.'); }} />
                       : <ReadValue value={issue.TaskCompletionStatusByPPC} />}
                   </Field>
                 </div>
-                <div className="space-y-3 border-t border-border/70 pt-3">
+                <div className="space-y-2 border-t border-border/70 pt-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-xs font-bold">Handler completion status</h3>
+                    <h3 className="text-[11px] font-bold">Handler completion status</h3>
                     {!isHandlerUnlocked && !isAdmin && (
                       <span className="text-[10px] text-amber-700 dark:text-amber-300">
                         Unlocks once PPC closes Task Completion Status
                       </span>
                     )}
                   </div>
-                  {assignedHeadIds.length ? <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">{assignedHeadIds.map((employeeId) => {
+                  {assignedHeadIds.length ? <div className="grid grid-cols-1 gap-1.5 @lg:grid-cols-2 @4xl:grid-cols-3">{assignedHeadIds.map((employeeId) => {
                     const handler = handlers.find((item) => String(item.HandlerEmpId || '').toUpperCase() === employeeId.toUpperCase()) || { HandlerEmpId: employeeId, HandlerName: headName(employeeId), Status: 'Open' };
                     const canUpdate = isAdmin || (isHandlerUnlocked && !isClosed && String(employeeId).toUpperCase() === currentEmpId.toUpperCase());
-                    return <div key={employeeId} className="rounded-lg border border-border/70 bg-background/60 p-2.5"><div className="mb-2 flex items-center justify-between gap-2"><span className="min-w-0 truncate text-xs font-semibold">{headName(employeeId)}</span><span className="rounded-full bg-muted px-2 py-0.5 text-[9px]">{handler.Status || 'Open'}</span></div>{canUpdate ? <Combobox options={handleLabels} value={handler.Status || 'Open'} onChange={(status) => saveHandlerStatus(handler, status)} placeholder="Update status" /> : <p className="text-[10px] text-muted-foreground">{employeeId}</p>}</div>;
-                  })}</div> : <p className="text-xs text-muted-foreground">No handlers are assigned.</p>}
+                    return <div key={employeeId} className="rounded-md border border-border/70 bg-background/60 p-2"><div className="mb-1.5 flex items-center justify-between gap-1.5"><span className="min-w-0 truncate text-[11px] font-semibold">{headName(employeeId)}</span><span className="rounded-full bg-muted px-1.5 py-0.2 text-[9px]">{handler.Status || 'Open'}</span></div>{canUpdate ? <Combobox className="h-7 text-[11px]" options={handleLabels} value={handler.Status || 'Open'} onChange={(status) => saveHandlerStatus(handler, status)} placeholder="Update status" /> : <p className="text-[10px] text-muted-foreground">{employeeId}</p>}</div>;
+                  })}</div> : <p className="text-[11px] text-muted-foreground">No handlers are assigned.</p>}
                   <SectionAttachmentBox
                     title="Verification Attachments (Optional)"
                     description="Optional verification files uploaded by assigned persons."
@@ -1413,42 +1417,42 @@ function EditIssueDetailsContent() {
             )}
 
             {activeTab === 'attachments' && (
-              <section className="space-y-3">
+              <section className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2"><span className="flex size-8 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-600"><Paperclip className="size-4" /></span><div><h2 className="text-sm font-bold">All Attachments ({sortedAttachments.length})</h2><p className="text-[10px] text-muted-foreground">Ordered by Initial Report, Investigation, Action Taken, Verification, then general files and logs.</p></div></div>
-                  {canUploadAttachments && <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-2.5 text-[10px] font-semibold text-primary-foreground hover:bg-primary/90">{uploading ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}Upload files<input ref={attachmentFileRef} type="file" multiple className="hidden" disabled={uploading} onChange={uploadAttachments} /></label>}
+                  <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-indigo-500/10 text-indigo-600"><Paperclip className="size-3.5" /></span><div><h2 className="text-xs font-bold">All Attachments ({sortedAttachments.length})</h2><p className="text-[10px] text-muted-foreground">Ordered by Initial Report, Investigation, Action Taken, Verification, then general files and logs.</p></div></div>
+                  {canUploadAttachments && <label className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md bg-primary px-2 text-[10px] font-semibold text-primary-foreground hover:bg-primary/90">{uploading ? <Loader2 className="size-3 animate-spin" /> : <Upload className="size-3" />}Upload files<input ref={attachmentFileRef} type="file" multiple className="hidden" disabled={uploading} onChange={uploadAttachments} /></label>}
                 </div>
-                {!canUploadAttachments && !isAdmin && <p className="flex items-center gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-2.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3.5 shrink-0" />{attachmentLockReason}</p>}
-                {sortedAttachments.length ? <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">{sortedAttachments.map((file) => {
+                {!canUploadAttachments && !isAdmin && <p className="flex items-center gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3 shrink-0" />{attachmentLockReason}</p>}
+                {sortedAttachments.length ? <div className="grid grid-cols-1 gap-1.5 @lg:grid-cols-2 @4xl:grid-cols-3">{sortedAttachments.map((file) => {
                   const stage = getAttachmentStage(file.Tab);
                   const isImg = isImageAttachment(file);
                   return (
-                    <article key={file.Id} className="flex min-w-0 items-center gap-2.5 rounded-lg border border-border/70 bg-background/60 p-2.5">
+                    <article key={file.Id} className="flex min-w-0 items-center gap-2 rounded-md border border-border/70 bg-background/60 p-2">
                       {isImg ? (
-                        <a href={file.FilePath} target="_blank" rel="noopener noreferrer" className="shrink-0 overflow-hidden rounded-md border border-border/70">
-                          <Image src={file.FilePath} alt={file.FileName} width={80} height={80} unoptimized className="size-10 object-cover" />
+                        <a href={file.FilePath} target="_blank" rel="noopener noreferrer" className="shrink-0 overflow-hidden rounded border border-border/70">
+                          <Image src={file.FilePath} alt={file.FileName} width={80} height={80} unoptimized className="size-8 object-cover" />
                         </a>
                       ) : (
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><FileText className="size-4" /></span>
+                        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"><FileText className="size-3.5" /></span>
                       )}
                       <div className="min-w-0 flex-1">
-                        <div className="mb-0.5 flex items-center gap-1.5">
-                          <span className={`inline-flex rounded-full border px-1.5 py-0.2 text-[9px] font-semibold ${stage.badgeClass}`}>{stage.label}</span>
+                        <div className="mb-0.5 flex items-center gap-1">
+                          <span className={`inline-flex rounded-full border px-1.5 py-0 text-[8.5px] font-semibold ${stage.badgeClass}`}>{stage.label}</span>
                         </div>
-                        <a href={file.FilePath} target="_blank" rel="noopener noreferrer" className="block truncate text-xs font-semibold hover:text-primary">{file.FileName}</a>
+                        <a href={file.FilePath} target="_blank" rel="noopener noreferrer" className="block truncate text-[11px] font-semibold hover:text-primary">{file.FileName}</a>
                         <p className="mt-0.5 truncate text-[9px] text-muted-foreground">{file.CreatedBy || '—'} · {dateTimeLabel(file.CreatedAt)}</p>
                       </div>
-                      {canUploadAttachments && <button type="button" onClick={() => deleteAttachment(file)} disabled={deletingId === file.Id} aria-label={`Delete ${file.FileName}`} className="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50">{deletingId === file.Id ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}</button>}
+                      {canUploadAttachments && <button type="button" onClick={() => deleteAttachment(file)} disabled={deletingId === file.Id} aria-label={`Delete ${file.FileName}`} className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50">{deletingId === file.Id ? <Loader2 className="size-3 animate-spin" /> : <Trash2 className="size-3" />}</button>}
                     </article>
                   );
-                })}</div> : <p className="rounded-xl border border-dashed border-border px-3 py-8 text-center text-xs text-muted-foreground">No attachments have been uploaded.</p>}
+                })}</div> : <p className="rounded-lg border border-dashed border-border px-3 py-6 text-center text-[11px] text-muted-foreground">No attachments have been uploaded.</p>}
               </section>
             )}
 
             {activeTab === 'stats' && (
-              <section className="space-y-3">
-                <div className="flex items-center gap-2"><span className="flex size-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600"><Info className="size-4" /></span><div><h2 className="text-sm font-bold">Issue Summary & Audit Details</h2><p className="text-[10px] text-muted-foreground">Current state and audit metadata.</p></div></div>
-                <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">
+              <section className="space-y-2.5">
+                <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-600"><Info className="size-3.5" /></span><div><h2 className="text-xs font-bold">Issue Summary & Audit Details</h2><p className="text-[10px] text-muted-foreground">Current state and audit metadata.</p></div></div>
+                <div className="grid grid-cols-1 gap-1.5 @lg:grid-cols-2 @4xl:grid-cols-3">
                   <StatCard icon={Users} label="Assigned heads" value={assignedHeadIds.length} />
                   <StatCard icon={Activity} label="History entries" value={logs.length} />
                   <StatCard icon={Paperclip} label="Attachments" value={attachments.length} />
@@ -1456,8 +1460,8 @@ function EditIssueDetailsContent() {
                   <StatCard icon={CalendarDays} label="Expected target" value={dateLabel(issue.ExpectedTargetDate)} />
                   <StatCard icon={ShieldCheck} label="PPC status" value={issue.SubmissionStatus || '—'} />
                 </div>
-                <dl className="grid grid-cols-1 gap-2 rounded-xl border border-border/70 bg-background/60 p-3 @lg:grid-cols-2 @4xl:grid-cols-3">
-                  {[['Internal ID', issue.Id], ['Serial No.', issue.SNo], ['Created by', issue.CreatedBy], ['Created at', dateTimeLabel(issue.CreatedAt)], ['Updated by', issue.UpdatedBy], ['Updated at', dateTimeLabel(issue.UpdatedAt)]].map(([label, value]) => <div key={label} className="border-b border-border/50 py-1.5"><dt className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt><dd className="mt-0.5 break-words text-xs">{value || '—'}</dd></div>)}
+                <dl className="grid grid-cols-1 gap-1.5 rounded-lg border border-border/70 bg-background/60 p-2.5 @lg:grid-cols-2 @4xl:grid-cols-3">
+                  {[['Internal ID', issue.Id], ['Serial No.', issue.SNo], ['Created by', issue.CreatedBy], ['Created at', dateTimeLabel(issue.CreatedAt)], ['Updated by', issue.UpdatedBy], ['Updated at', dateTimeLabel(issue.UpdatedAt)]].map(([label, value]) => <div key={label} className="border-b border-border/50 py-1"><dt className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt><dd className="mt-0.5 break-words text-[11px]">{value || '—'}</dd></div>)}
                 </dl>
               </section>
             )}

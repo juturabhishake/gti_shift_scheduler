@@ -26,7 +26,6 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-/* Is `pathname` equal to or inside this item's subtree? */
 export function isInActiveTree(pathname, item) {
   if (item.url && item.url !== "#" && (pathname === item.url || pathname.startsWith(item.url + "/"))) {
     return true;
@@ -41,9 +40,6 @@ function isActive(pathname, item) {
   return !!item.url && item.url !== "#" && pathname === item.url;
 }
 
-/* ---------------------------------------------------------------------------
- * Expanded sidebar: collapsible folder tree
- * ------------------------------------------------------------------------- */
 function ExpandedItem({ item, pathname, onNavigate }) {
   const hasChildren = !!item.items?.length;
   const active = isActive(pathname, item);
@@ -58,13 +54,13 @@ function ExpandedItem({ item, pathname, onNavigate }) {
           onClick={onNavigate}
           aria-current={active ? "page" : undefined}
           className={cn(
-            "group relative flex h-9 items-center gap-3 rounded-md px-3 text-sm transition-all duration-150",
+            "group relative flex h-7 items-center gap-2 rounded-md px-2 text-xs transition-all duration-150",
             active
               ? "bg-primary/10 font-medium text-primary"
               : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
           )}
         >
-          {item.icon && <item.icon className="size-4 shrink-0 text-current" />}
+          {item.icon && <item.icon className="size-3.5 shrink-0 text-current" />}
           <span className="truncate">{item.title}</span>
           {active && <span className="accent-dot" aria-hidden="true" />}
         </Link>
@@ -78,24 +74,24 @@ function ExpandedItem({ item, pathname, onNavigate }) {
         <CollapsibleTrigger asChild>
           <button
             className={cn(
-              "flex h-9 w-full items-center gap-3 rounded-md px-3 text-sm transition-all duration-150",
+              "flex h-7 w-full items-center gap-2 rounded-md px-2 text-xs transition-all duration-150",
               activeInTree || active
                 ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
                 : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
             )}
           >
-            {item.icon && <item.icon className="size-4 shrink-0 text-current" />}
+            {item.icon && <item.icon className="size-3.5 shrink-0 text-current" />}
             <span className="flex-1 truncate text-left">{item.title}</span>
             <ChevronDown
               className={cn(
-                "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
+                "size-3.5 shrink-0 text-muted-foreground transition-transform duration-200",
                 open && "rotate-180"
               )}
             />
           </button>
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <ul className="relative ml-4 mt-1 space-y-1 border-l border-sidebar-border pl-2.5">
+          <ul className="relative ml-3.5 mt-0.5 space-y-0.5 border-l border-sidebar-border pl-2">
             {item.items.map((child) => (
               <ExpandedItem
                 key={child.title}
@@ -113,7 +109,7 @@ function ExpandedItem({ item, pathname, onNavigate }) {
 
 function ExpandedNav({ items, pathname, onNavigate }) {
   return (
-    <ul className="space-y-1">
+    <ul className="space-y-0.5">
       {items.map((item) => (
         <ExpandedItem key={item.title} item={item} pathname={pathname} onNavigate={onNavigate} />
       ))}
@@ -121,9 +117,6 @@ function ExpandedNav({ items, pathname, onNavigate }) {
   );
 }
 
-/* ---------------------------------------------------------------------------
- * Collapsed sidebar: floating flyout menus (nested dropdown submenus)
- * ------------------------------------------------------------------------- */
 function FlyoutItems({ items, pathname, onNavigate }) {
   return items.map((item) => {
     const hasChildren = !!item.items?.length;
@@ -134,12 +127,12 @@ function FlyoutItems({ items, pathname, onNavigate }) {
       return (
         <DropdownMenuSub key={item.title}>
           <DropdownMenuSubTrigger
-            className={cn(activeInTree && "bg-accent font-medium text-accent-foreground")}
+            className={cn("text-xs", activeInTree && "bg-accent font-medium text-accent-foreground")}
           >
-            {item.icon && <item.icon className="size-4" />}
+            {item.icon && <item.icon className="size-3.5" />}
             <span className="truncate">{item.title}</span>
           </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="w-64">
+          <DropdownMenuSubContent className="w-52">
             <FlyoutItems items={item.items} pathname={pathname} onNavigate={onNavigate} />
           </DropdownMenuSubContent>
         </DropdownMenuSub>
@@ -152,10 +145,10 @@ function FlyoutItems({ items, pathname, onNavigate }) {
         asChild
         onClick={onNavigate}
         data-active={active || undefined}
-        className="data-[active=true]:bg-primary/10 data-[active=true]:font-medium data-[active=true]:text-primary"
+        className="text-xs data-[active=true]:bg-primary/10 data-[active=true]:font-medium data-[active=true]:text-primary"
       >
         <Link href={item.url} className="flex w-full items-center gap-2">
-          {item.icon && <item.icon className="size-4" />}
+          {item.icon && <item.icon className="size-3.5" />}
           <span className="truncate">{item.title}</span>
         </Link>
       </DropdownMenuItem>
@@ -168,7 +161,7 @@ function FlyoutTopLevel({ item, pathname, onNavigate }) {
   const active = isActive(pathname, item);
   const activeInTree = isInActiveTree(pathname, item);
   const triggerClasses = cn(
-    "flex h-10 w-full items-center justify-center rounded-md transition-colors",
+    "flex h-8 w-full items-center justify-center rounded-md transition-colors",
     active || activeInTree
       ? "bg-primary/10 text-primary"
       : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
@@ -182,13 +175,13 @@ function FlyoutTopLevel({ item, pathname, onNavigate }) {
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button className={triggerClasses} aria-label={item.title}>
-                  {item.icon && <item.icon className="size-5" />}
+                  {item.icon && <item.icon className="size-4" />}
                   <span className="sr-only">{item.title}</span>
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent side="right" align="start" className="w-64">
-                <DropdownMenuLabel className="flex items-center gap-2">
-                  {item.icon && <item.icon className="size-4" />}
+              <DropdownMenuContent side="right" align="start" className="w-52">
+                <DropdownMenuLabel className="flex items-center gap-2 text-xs">
+                  {item.icon && <item.icon className="size-3.5" />}
                   <span className="truncate">{item.title}</span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
@@ -202,7 +195,7 @@ function FlyoutTopLevel({ item, pathname, onNavigate }) {
               aria-current={active ? "page" : undefined}
               className={triggerClasses}
             >
-              {item.icon && <item.icon className="size-5" />}
+              {item.icon && <item.icon className="size-4" />}
               <span className="sr-only">{item.title}</span>
             </Link>
           )}
@@ -215,7 +208,7 @@ function FlyoutTopLevel({ item, pathname, onNavigate }) {
 
 function FlyoutNav({ items, pathname, onNavigate }) {
   return (
-    <ul className="space-y-1">
+    <ul className="space-y-0.5">
       {items.map((item) => (
         <FlyoutTopLevel key={item.title} item={item} pathname={pathname} onNavigate={onNavigate} />
       ))}
@@ -223,9 +216,6 @@ function FlyoutNav({ items, pathname, onNavigate }) {
   );
 }
 
-/* ---------------------------------------------------------------------------
- * Public entry: pick the renderer based on collapse state
- * ------------------------------------------------------------------------- */
 export function NavRecursive({ items, collapsed, pathname, onNavigate }) {
   if (collapsed) {
     return <FlyoutNav items={items} pathname={pathname} onNavigate={onNavigate} />;

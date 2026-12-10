@@ -11,6 +11,7 @@ export default function MultiSelectFilter({
   selected = [],
   onChange,
   className = '',
+  inverted = false,
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -37,16 +38,20 @@ export default function MultiSelectFilter({
         <button
           type="button"
           className={cn(
-            'flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium shadow-sm transition-all',
-            selected.length > 0
-              ? 'border-primary/60 bg-primary/10 text-primary hover:bg-primary/20'
-              : 'border-border/70 bg-card/60 text-muted-foreground hover:bg-accent hover:text-foreground',
+            'flex h-5 items-center gap-1 rounded border px-1.5 text-[10px] font-medium transition-all',
+            inverted
+              ? selected.length > 0
+                ? 'border-primary-foreground bg-primary-foreground text-primary hover:opacity-90'
+                : 'border-primary-foreground/30 bg-primary-foreground/15 text-primary-foreground hover:bg-primary-foreground/25'
+              : selected.length > 0
+                ? 'border-primary/60 bg-primary/15 text-primary hover:bg-primary/25'
+                : 'border-border/70 bg-card/60 text-muted-foreground hover:bg-accent hover:text-foreground',
             className
           )}
         >
-          <Filter className="size-3" />
+          <Filter className="size-2.5" />
           {selected.length > 0 && (
-            <span className="flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
+            <span className="flex size-3.5 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-primary-foreground">
               {selected.length}
             </span>
           )}

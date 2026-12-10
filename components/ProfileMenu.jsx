@@ -101,15 +101,15 @@ export function ProfileMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
-          className="flex items-center gap-2 rounded-full p-1 transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+          className="flex items-center gap-1.5 rounded-full p-0.5 transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
           aria-label="Account menu"
         >
-          <Avatar className="size-8">
-            <AvatarFallback className="bg-primary/10 text-xs font-semibold text-primary">
+          <Avatar className="size-7">
+            <AvatarFallback className="bg-primary/10 text-[11px] font-semibold text-primary">
               {user.initials}
             </AvatarFallback>
           </Avatar>
-          <span className="hidden items-center gap-1 pr-1 text-sm font-medium lg:flex">
+          <span className="hidden items-center gap-1 pr-1.5 text-xs font-medium lg:flex">
             {user.name}
           </span>
         </button>

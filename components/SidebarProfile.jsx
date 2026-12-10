@@ -11,18 +11,18 @@ import { ProfileMenuContent } from "./ProfileMenu";
 
 export function SidebarProfile({ collapsed, user }) {
   return (
-    <div className={cn("shrink-0 border-t border-sidebar-border", collapsed ? "p-0" : "p-2")}>
+    <div className={cn("shrink-0 border-t border-sidebar-border", collapsed ? "p-1" : "p-1.5")}>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
             className={cn(
-              "flex w-full items-center gap-3 rounded-lg p-2 transition-colors hover:bg-sidebar-accent",
-              collapsed && "justify-center gap-0 p-2"
+              "flex w-full items-center gap-2 rounded-md p-1.5 transition-colors hover:bg-sidebar-accent",
+              collapsed && "justify-center gap-0 p-1.5"
             )}
             aria-label={`${user.name || "Account"} — open account menu`}
           >
-            <Avatar className="size-8 shrink-0">
-              <AvatarFallback className="bg-primary/10 text-xs font-semibold text-primary">
+            <Avatar className="size-7 shrink-0">
+              <AvatarFallback className="bg-primary/10 text-[11px] font-semibold text-primary">
                 {user.initials || "GT"}
               </AvatarFallback>
             </Avatar>
@@ -32,16 +32,16 @@ export function SidebarProfile({ collapsed, user }) {
                 collapsed && "w-0 overflow-hidden opacity-0"
               )}
             >
-              <span className="truncate text-sm font-medium text-sidebar-foreground">
+              <span className="truncate text-xs font-medium text-sidebar-foreground">
                 {user.name || "Account"}
               </span>
-              <span className="truncate text-[11px] text-muted-foreground">
+              <span className="truncate text-[10px] text-muted-foreground">
                 {user.role || "Team member"}
               </span>
             </span>
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-60">
+        <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-56">
           <ProfileMenuContent />
         </DropdownMenuContent>
       </DropdownMenu>
