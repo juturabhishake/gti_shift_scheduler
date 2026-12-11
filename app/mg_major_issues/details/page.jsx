@@ -58,6 +58,38 @@ function formatDate(value) {
     : date.toLocaleDateString();
 }
 
+const HIDDEN_LOG_FIELDS = new Set([
+  'responsible section head id',
+  'responsiblesectionheadid',
+  'updated at',
+  'updatedat',
+]);
+
+function isHiddenLogField(field) {
+  return HIDDEN_LOG_FIELDS.has(String(field || '').trim().toLowerCase());
+}
+
+function sanitizeFieldChangeComment(comment) {
+  return String(comment || '')
+    .split(/\r?\n/)
+    .filter((line) => {
+      const match = line.trim().match(/^([^:]+):/);
+      return !(match && isHiddenLogField(match[1]));
+    })
+    .join('\n')
+    .trim();
+}
+
+function isHiddenFieldChangeLog(log) {
+  const type = String(log.LogType || '').toUpperCase();
+  if (type !== 'FIELD_CHANGE') return false;
+  if (isHiddenLogField(log.FieldName)) return true;
+  if (!log.FieldName && log.Comment) {
+    return sanitizeFieldChangeComment(log.Comment) === '';
+  }
+  return false;
+}
+
 function formatDateTime(value) {
   if (!value) return '—';
   const date = new Date(value);
@@ -180,7 +212,10 @@ function IssueDetailsContent() {
     });
   }, [allUsers, handlers, record]);
   const sortedLogs = useMemo(
-    () => [...logs].sort((a, b) => new Date(b.CreatedAt || 0) - new Date(a.CreatedAt || 0)),
+    () =>
+      [...logs]
+        .filter((log) => !isHiddenFieldChangeLog(log))
+        .sort((a, b) => new Date(b.CreatedAt || 0) - new Date(a.CreatedAt || 0)),
     [logs]
   );
   const logCounts = useMemo(() => ({
@@ -695,6 +730,7 @@ function ActivityList({ logs, attachments = [] }) {
           : type === 'CREATE'
             ? 'Issue Created'
             : log.FieldName || type.replace(/_/g, ' ') || 'Issue Activity';
+        const displayComment = type === 'FIELD_CHANGE' ? sanitizeFieldChangeComment(log.Comment) : log.Comment;
         return (
           <li key={log.Id || `${log.CreatedAt}-${index}`} className="flex gap-2 border-b border-border/60 py-1.5 last:border-0">
             <span className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full ${presentation.color}`}><LogIcon className="size-3.5" /></span>
@@ -711,7 +747,7 @@ function ActivityList({ logs, attachments = [] }) {
                 <span>{formatDateTime(log.CreatedAt)}</span>
                 {log.CreatedBy && <><span>·</span><UserRound className="size-2.5 shrink-0" /><span className="break-all">{log.CreatedBy}</span></>}
               </p>
-              {log.Comment && <p className="mt-0.5 whitespace-pre-wrap break-words text-[11px]">{log.Comment}</p>}
+              {displayComment && <p className="mt-0.5 whitespace-pre-wrap break-words text-[11px]">{displayComment}</p>}
               {commentImages.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-2">
                   {commentImages.map((attachment) => (

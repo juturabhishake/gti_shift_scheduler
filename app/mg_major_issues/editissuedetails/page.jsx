@@ -155,6 +155,17 @@ function SaveActionButton({ feedback = 'idle', label, compact = false, className
   );
 }
 
+const HIDDEN_LOG_FIELDS = new Set([
+  'responsible section head id',
+  'responsiblesectionheadid',
+  'updated at',
+  'updatedat',
+]);
+
+function isHiddenLogField(field) {
+  return HIDDEN_LOG_FIELDS.has(String(field || '').trim().toLowerCase());
+}
+
 const AUDIT_FIELD_LOCATIONS = {
   Id: ['Stats', 'Record Metadata & Audit Details'],
   SNo: ['Stats', 'Record Metadata & Audit Details'],
@@ -205,7 +216,9 @@ function parseCreateLogComment(comment) {
   let currentValue = [];
   const flushField = () => {
     if (!currentField) return;
-    fields.push({ field: currentField, value: currentValue.join('\n').trim() });
+    if (!isHiddenLogField(currentField)) {
+      fields.push({ field: currentField, value: currentValue.join('\n').trim() });
+    }
     currentField = '';
     currentValue = [];
   };
@@ -275,6 +288,7 @@ function parseLogChanges(log) {
   const logType = String(log.LogType || '').toUpperCase();
   if (logType === 'COMMENT') return [];
   if (['FIELD_CHANGE', 'STATUS_CHANGE'].includes(logType) && log.FieldName && (log.OldValue != null || log.NewValue != null)) {
+    if (isHiddenLogField(log.FieldName)) return [];
     return [{
       field: log.FieldName,
       oldVal: log.OldValue || '(empty)',
@@ -321,10 +335,24 @@ function parseLogChanges(log) {
   if (!entries.some((entry) => entry.field) && log.FieldName) {
     const fallback = String(log.Comment || '').match(/^(.*?):\s*From\s*["']?(.*?)["']?\s+To\s*["']?(.*?)["']?$/i);
     if (fallback) {
-      return [{ field: fallback[1].trim(), oldVal: fallback[2] || '(empty)', newVal: fallback[3] || '(empty)' }];
+      return isHiddenLogField(fallback[1].trim())
+        ? []
+        : [{ field: fallback[1].trim(), oldVal: fallback[2] || '(empty)', newVal: fallback[3] || '(empty)' }];
     }
   }
-  return entries.filter((entry) => entry.field || entry.text);
+  return entries.filter((entry) => (entry.field && !isHiddenLogField(entry.field)) || entry.text);
+}
+
+function hasOnlyHiddenLogChanges(log, parsedChanges) {
+  if (String(log.LogType || '').toUpperCase() !== 'FIELD_CHANGE') return false;
+  if (parsedChanges.length > 0) return false;
+  if (isHiddenLogField(log.FieldName)) return true;
+  const lines = String(log.Comment || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (!lines.length) return false;
+  return lines.every((line) => {
+    const match = line.match(/^([^:]+):/);
+    return Boolean(match && isHiddenLogField(match[1]));
+  });
 }
 
 function EditIssueDetailsContent() {
@@ -491,34 +519,56 @@ function EditIssueDetailsContent() {
     return String(status || '').toLowerCase() === 'closed';
   });
   const isClosed = isPpcClosed && allHandlersClosed;
-  const canEditDetails = Boolean(isAdmin || (!isClosed && (isRaisedPerson || isPPC || isAssignedHead)));
-  const canEditPpc = Boolean(isAdmin || (!isClosed && isPPC && issueDetailsComplete));
-  const canEditPpcTaskStatus = Boolean(isAdmin || (isPpcSubmitted && !isClosed && isPPC));
-  const canEditHandler = Boolean(isAdmin || (isHandlerUnlocked && !isClosed && isAssignedHead));
-  const canUploadAttachments = Boolean(isAdmin || (isPpcSubmitted && !isClosed && (isPPC || isAssignedHead || isRaisedPerson)));
-  const canPostComment = Boolean(isAdmin || (isPpcSubmitted && !isClosed));
+  const myHandlerRecord = handlers.find(
+    (handler) => String(handler.HandlerEmpId || '').trim().toUpperCase() === currentEmpId.toUpperCase()
+  );
+  const isMyHandlerClosed = Boolean(
+    isAssignedHead && String(myHandlerRecord?.Status || '').trim().toLowerCase() === 'closed'
+  );
+  const isUserTaskClosed = Boolean(
+    !isAdmin && (
+      isClosed ||
+      (isPPC && isPpcClosed && (!isAssignedHead || isMyHandlerClosed)) ||
+      (isAssignedHead && isMyHandlerClosed)
+    )
+  );
+  const userClosedLockReason = isMyHandlerClosed
+    ? 'You have closed your task status. Editing is locked.'
+    : isPpcClosed && isPPC
+      ? 'You have closed PPC task status. Editing is locked.'
+      : 'Issue is closed. Changes are locked.';
+  const canEditDetails = Boolean(isAdmin || (!isClosed && !isUserTaskClosed && (isRaisedPerson || isPPC || isAssignedHead)));
+  const canEditPpc = Boolean(isAdmin || (!isClosed && !isUserTaskClosed && isPPC && issueDetailsComplete));
+  const canEditPpcTaskStatus = Boolean(isAdmin || (isPpcSubmitted && !isClosed && !isUserTaskClosed && isPPC));
+  const canEditHandler = Boolean(isAdmin || (isHandlerUnlocked && !isClosed && !isUserTaskClosed && isAssignedHead));
+  const canUploadAttachments = Boolean(isAdmin || (isPpcSubmitted && !isClosed && !isUserTaskClosed && (isPPC || isAssignedHead || isRaisedPerson)));
+  const canPostComment = Boolean(isAdmin || (isPpcSubmitted && !isClosed && !isUserTaskClosed));
   const ppcLockReason = isClosed
     ? 'Issue is closed.'
-    : !issueDetailsComplete
-      ? 'Complete issue details before editing PPC review.'
-      : !isPPC
-        ? 'Only PPC or Admin can edit PPC review.'
-        : 'PPC review is not available.';
+    : isUserTaskClosed
+      ? userClosedLockReason
+      : !issueDetailsComplete
+        ? 'Complete issue details before editing PPC review.'
+        : !isPPC
+          ? 'Only PPC can edit PPC review.'
+          : 'PPC review is not available.';
   const ppcStatusLockReason = isAdmin
     ? ''
     : isClosed
       ? 'Issue is closed. Changes are locked.'
-      : String(issue?.SubmissionStatus || '').trim().toLowerCase() === 'rejected'
-        ? 'PPC review was rejected.'
-        : String(issue?.SubmissionStatus || '').trim().toLowerCase() === 'solved'
-          ? 'PPC has already solved this issue.'
-          : !isPpcSubmitted
-            ? issueDetailsComplete ? 'PPC review must be submitted first.' : 'Issue details must be saved first.'
-            : '';
+      : isUserTaskClosed
+        ? userClosedLockReason
+        : String(issue?.SubmissionStatus || '').trim().toLowerCase() === 'rejected'
+          ? 'PPC review was rejected.'
+          : String(issue?.SubmissionStatus || '').trim().toLowerCase() === 'solved'
+            ? 'PPC has already solved this issue.'
+            : !isPpcSubmitted
+              ? issueDetailsComplete ? 'PPC review must be submitted first.' : 'Issue details must be saved first.'
+              : '';
   const handlerLockReason = ppcStatusLockReason ||
     (!isPpcClosed ? 'PPC must close Task Completion Status by PPC before handler inputs unlock.' : '') ||
-    (!isAssignedHead ? 'Only assigned section heads or Admin can update handler work.' : '');
-  const taskStatusLockReason = ppcStatusLockReason || (!isPPC ? 'Only PPC or Admin can update PPC task status.' : '');
+    (!isAssignedHead ? 'Only assigned section heads can update handler work.' : '');
+  const taskStatusLockReason = ppcStatusLockReason || (!isPPC ? 'Only PPC can update PPC task status.' : '');
   const attachmentLockReason = ppcStatusLockReason || 'You do not have permission to upload attachments.';
 
   const sortedLogs = useMemo(
@@ -529,6 +579,8 @@ function EditIssueDetailsContent() {
     const grouped = [];
     sortedLogs.forEach((log) => {
       const logType = String(log.LogType || '').toUpperCase();
+      const parsedChanges = parseLogChanges(log);
+      if (hasOnlyHiddenLogChanges(log, parsedChanges)) return;
       const previous = grouped[grouped.length - 1];
       const sameFieldChange = previous &&
         logType === 'FIELD_CHANGE' &&
@@ -536,12 +588,12 @@ function EditIssueDetailsContent() {
         previous.CreatedBy === log.CreatedBy &&
         Math.abs(new Date(previous.CreatedAt).getTime() - new Date(log.CreatedAt).getTime()) < 5000;
       if (sameFieldChange) {
-        previous.historyChanges.push(...parseLogChanges(log));
+        previous.historyChanges.push(...parsedChanges);
         if (log.Comment) previous.Comment = [previous.Comment, log.Comment].filter(Boolean).join('\n');
       } else {
         grouped.push({
           ...log,
-          historyChanges: parseLogChanges(log),
+          historyChanges: parsedChanges,
           createSnapshot: logType === 'CREATE' ? parseCreateLogComment(log.Comment) : null,
         });
       }
@@ -705,7 +757,7 @@ function EditIssueDetailsContent() {
       return;
     }
     if (!isAdmin && originalHeadIds.some((idVal) => idVal.toUpperCase() === targetKey)) {
-      toast.error('Only administrators can remove saved assignees.');
+      toast.error('Saved assignees cannot be removed.');
       return;
     }
     updateAssigneesDraft(assignedHeadIds.filter((idVal) => idVal.toUpperCase() !== targetKey));
@@ -713,7 +765,7 @@ function EditIssueDetailsContent() {
 
   function handleRemoveAssignee(empId) {
     if (!isAdmin) {
-      toast.error('Only administrators can remove assignees.');
+      toast.error('Assignees cannot be removed.');
       return;
     }
     const nextIds = assignedHeadIds.filter((idVal) => idVal.toUpperCase() !== String(empId).trim().toUpperCase());
@@ -870,8 +922,8 @@ function EditIssueDetailsContent() {
   }
 
   async function saveHandlerStatus(handler, status) {
-    if (!isAdmin && (!isHandlerUnlocked || isClosed || String(handler.HandlerEmpId).toUpperCase() !== currentEmpId.toUpperCase())) {
-      toast.error('Only the assigned section head (after PPC close) or Admin can update this status.');
+    if (!isAdmin && (!isHandlerUnlocked || isClosed || isUserTaskClosed || String(handler.HandlerEmpId).toUpperCase() !== currentEmpId.toUpperCase())) {
+      toast.error(isUserTaskClosed ? userClosedLockReason : 'Only the assigned section head (after PPC close) can update this status.');
       return;
     }
     try {
@@ -928,13 +980,8 @@ function EditIssueDetailsContent() {
         {!canEditDetails && !isAdmin && (
           <div className="flex items-start gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-1.5 text-[10px] text-amber-800 dark:text-amber-200">
             <AlertTriangle className="mt-0.5 size-3 shrink-0" />
-            <span>{isClosed ? 'Issue is closed. Details are read-only.' : 'You can view these details, but do not have edit access.'}</span>
+            <span>{isClosed ? 'Issue is closed. Details are read-only.' : isUserTaskClosed ? userClosedLockReason : 'You can view these details, but do not have edit access.'}</span>
           </div>
-        )}
-        {isAdmin && (
-          <p className="rounded-md border border-primary/20 bg-primary/5 px-2 py-1 text-[9px] font-medium text-primary">
-            Admin access · full issue detail editing
-          </p>
         )}
         <div className="grid grid-cols-1 gap-1.5 @xs:grid-cols-2 @2xl:grid-cols-3">
           <Field label="Issue Number">
@@ -1004,11 +1051,11 @@ function EditIssueDetailsContent() {
                   HandlerName: headName(currentEmpId),
                   Status: 'Open',
                 };
-                const canUpdateMyStatus = Boolean(isAdmin || (isHandlerUnlocked && !isClosed));
+                const canUpdateMyStatus = Boolean(isAdmin || (isHandlerUnlocked && !isClosed && !isUserTaskClosed));
                 return (
                   <Field
                     label="Your Task Status"
-                    hint={!canUpdateMyStatus && !isClosed ? 'Unlocks after PPC closes status.' : undefined}
+                    hint={!canUpdateMyStatus && !isClosed ? (isUserTaskClosed ? 'Locked after closing.' : 'Unlocks after PPC closes status.') : undefined}
                   >
                     <Combobox
                       className="h-7 text-[11px]"
@@ -1397,7 +1444,7 @@ function EditIssueDetailsContent() {
                   </div>
                   {assignedHeadIds.length ? <div className="grid grid-cols-1 gap-1.5 @lg:grid-cols-2 @4xl:grid-cols-3">{assignedHeadIds.map((employeeId) => {
                     const handler = handlers.find((item) => String(item.HandlerEmpId || '').toUpperCase() === employeeId.toUpperCase()) || { HandlerEmpId: employeeId, HandlerName: headName(employeeId), Status: 'Open' };
-                    const canUpdate = isAdmin || (isHandlerUnlocked && !isClosed && String(employeeId).toUpperCase() === currentEmpId.toUpperCase());
+                    const canUpdate = isAdmin || (isHandlerUnlocked && !isClosed && !isUserTaskClosed && String(employeeId).toUpperCase() === currentEmpId.toUpperCase());
                     return <div key={employeeId} className="rounded-md border border-border/70 bg-background/60 p-2"><div className="mb-1.5 flex items-center justify-between gap-1.5"><span className="min-w-0 truncate text-[11px] font-semibold">{headName(employeeId)}</span><span className="rounded-full bg-muted px-1.5 py-0.2 text-[9px]">{handler.Status || 'Open'}</span></div>{canUpdate ? <Combobox className="h-7 text-[11px]" options={handleLabels} value={handler.Status || 'Open'} onChange={(status) => saveHandlerStatus(handler, status)} placeholder="Update status" /> : <p className="text-[10px] text-muted-foreground">{employeeId}</p>}</div>;
                   })}</div> : <p className="text-[11px] text-muted-foreground">No handlers are assigned.</p>}
                   <SectionAttachmentBox

@@ -1078,7 +1078,7 @@ function IssueFormContent() {
       return;
     }
     if (!canEditSection1) {
-      toast.error('Only the Raised Person, PPC, assigned Responsible Section Head(s), or Admin can edit');
+      toast.error('Only the Raised Person, PPC, or assigned Responsible Section Head(s) can edit');
       return;
     }
     const selectedHeadIds = String(sec1.ResponsibleSectionHeadId || '')
@@ -1461,7 +1461,7 @@ function IssueFormContent() {
 
   async function handleDeleteRecord() {
     if (!isAdmin) {
-      toast.error('Only administrators can delete issues');
+      toast.error('You do not have permission to delete issues');
       return;
     }
     if (!recordId && !sec1.IssueNumber) {
@@ -1572,7 +1572,7 @@ function IssueFormContent() {
             </h1>
             {isAdmin && (
               <span className="rounded-full bg-amber-500/10 border border-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                Admin Full Access
+                Admin
               </span>
             )}
           </div>
@@ -1602,15 +1602,13 @@ function IssueFormContent() {
         </div>
       </div>
 
-      {isClosed && (
+      {isClosed && !isAdmin && (
         <div className="flex items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-4">
           <AlertTriangle className="size-5 shrink-0 text-destructive" />
           <div>
             <p className="text-sm font-semibold text-destructive">Record Closed</p>
             <p className="text-xs text-muted-foreground">
-              {isAdmin
-                ? 'This issue is closed by both Handler and PPC. As an Administrator, you have full permission to edit anytime.'
-                : 'This issue has been closed by both Handler and PPC. All fields and tabs are locked.'}
+              This issue has been closed by both Handler and PPC. All fields and tabs are locked.
             </p>
           </div>
         </div>
@@ -2909,7 +2907,7 @@ function IssueFormContent() {
               <div className="flex items-center justify-between border-b border-border/60 pb-3">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-semibold text-foreground">Task Completion Status — By PPC</span>
-                  <span className="text-xs text-muted-foreground">(Role: PPC or Admin)</span>
+                  <span className="text-xs text-muted-foreground">(Role: PPC)</span>
                 </div>
                 <div className="flex items-center gap-2">
                   {saveStateTaskStatus === 'loading' && <Loader2 className="size-3.5 animate-spin text-primary" />}
