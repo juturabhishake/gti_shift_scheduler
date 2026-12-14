@@ -72,7 +72,7 @@ export default function MgIssuesDataGrid({
   const router = useRouter();
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortConfig, setSortConfig] = useState({ key: 'Id', direction: 'desc' });
+  const [sortConfig, setSortConfig] = useState({ key: null, direction: 'default' });
   const [columnFilters, setColumnFilters] = useState({});
   const [page, setPage] = useState(1);
   const [pageInput, setPageInput] = useState('1');
@@ -264,17 +264,16 @@ export default function MgIssuesDataGrid({
 
   const handleSort = (key) => {
     setSortConfig((prev) => {
-      if (prev.key === key) {
-        return { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' };
-      }
-      return { key, direction: 'asc' };
+      if (prev.key !== key) return { key, direction: 'asc' };
+      if (prev.direction === 'asc') return { key, direction: 'desc' };
+      return { key: null, direction: 'default' };
     });
   };
 
   const handleReset = () => {
     setSearchQuery('');
     setColumnFilters({});
-    setSortConfig({ key: 'Id', direction: 'desc' });
+    setSortConfig({ key: null, direction: 'default' });
     setDateRange(getDefaultIssueDateRange());
     setTableHeight(null);
     setPage(1);

@@ -46,24 +46,24 @@ export function ProfileMenuContent({ onSelect }) {
 
   return (
     <>
-      <DropdownMenuLabel className="flex items-center gap-3 p-2">
-        <Avatar className="size-9 rounded-lg">
-          <AvatarFallback className="rounded-lg bg-primary/10 font-semibold text-primary">
+      <DropdownMenuLabel className="flex items-center gap-2 px-1.5 py-1">
+        <Avatar className="size-7 rounded-md">
+          <AvatarFallback className="rounded-md bg-primary/10 text-[10px] font-semibold text-primary">
             {user.initials}
           </AvatarFallback>
         </Avatar>
         <div className="flex min-w-0 flex-col">
-          <span className="text-sm font-medium text-foreground">{user.name}</span>
-          <span className="truncate text-[11px] text-muted-foreground">{user.role}</span>
+          <span className="truncate text-xs font-medium text-foreground">{user.name}</span>
+          <span className="truncate text-[10px] text-muted-foreground">{user.role}</span>
         </div>
       </DropdownMenuLabel>
 
       <DropdownMenuSeparator />
 
       {menuItems.map((item) => (
-        <DropdownMenuItem key={item.label} asChild>
-          <Link href={item.href} onClick={onSelect} className="flex w-full items-center gap-2.5">
-            <item.icon className="size-4 text-muted-foreground" />
+        <DropdownMenuItem key={item.label} asChild className="px-2 py-1 text-xs">
+          <Link href={item.href} onClick={onSelect} className="flex w-full items-center gap-2">
+            <item.icon className="size-3.5 text-muted-foreground" />
             {item.label}
           </Link>
         </DropdownMenuItem>
@@ -71,9 +71,9 @@ export function ProfileMenuContent({ onSelect }) {
 
       <DropdownMenuSeparator />
 
-      <DropdownMenuItem asChild className="text-destructive focus:bg-destructive/10 focus:text-destructive">
-        <Link href="/" onClick={() => { clearStoredAuth(); onSelect?.(); }} className="flex w-full items-center gap-2.5">
-          <LogOut className="size-4" />
+      <DropdownMenuItem asChild className="px-2 py-1 text-xs text-destructive focus:bg-destructive/10 focus:text-destructive">
+        <Link href="/" onClick={() => { clearStoredAuth(); onSelect?.(); }} className="flex w-full items-center gap-2">
+          <LogOut className="size-3.5" />
           Logout
         </Link>
       </DropdownMenuItem>
@@ -114,7 +114,7 @@ export function ProfileMenu() {
           </span>
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-60">
+      <DropdownMenuContent align="end" className="w-44 p-1">
         <ProfileMenuContent />
       </DropdownMenuContent>
     </DropdownMenu>

@@ -41,7 +41,7 @@ export function SidebarProfile({ collapsed, user }) {
             </span>
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-56">
+        <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-52 p-1">
           <ProfileMenuContent />
         </DropdownMenuContent>
       </DropdownMenu>

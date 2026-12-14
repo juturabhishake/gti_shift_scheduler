@@ -1,7 +1,5 @@
-import { PrismaClient } from "@prisma/client";
 import Cors from "cors";
-
-const prisma = new PrismaClient();
+import prisma from "@/lib/prisma";
 
 const cors = Cors({
   methods: ["GET"],

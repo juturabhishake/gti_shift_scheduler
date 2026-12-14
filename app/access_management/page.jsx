@@ -91,18 +91,18 @@ const ActionsCell = ({ row, onEdit, onDelete }) => {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="h-8 w-8 p-0">
+        <Button variant="ghost" className="h-6 w-6 p-0">
           <span className="sr-only">Open menu</span>
-          <MoreHorizontal className="h-4 w-4" />
+          <MoreHorizontal className="h-3.5 w-3.5" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuLabel>Actions</DropdownMenuLabel>
-        <DropdownMenuItem onClick={() => onEdit(role)} className="cursor-pointer">
+      <DropdownMenuContent align="end" className="w-36 p-1 text-xs">
+        <DropdownMenuLabel className="px-2 py-1 text-[11px]">Actions</DropdownMenuLabel>
+        <DropdownMenuItem onClick={() => onEdit(role)} className="cursor-pointer px-2 py-1 text-xs">
           Edit Access
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => onDelete(role.id)} className="cursor-pointer text-red-600 focus:bg-red-50 focus:text-red-600">
+        <DropdownMenuItem onClick={() => onDelete(role.id)} className="cursor-pointer px-2 py-1 text-xs text-red-600 focus:bg-red-50 focus:text-red-600">
           Delete
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -141,36 +141,36 @@ const MultiSelectFilter = ({ title, options, value, onChange }) => {
         <button
           type="button"
           className={cn(
-            "relative inline-grid size-8 place-items-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/30",
+            "relative inline-grid size-6 place-items-center rounded text-muted-foreground outline-none transition-colors hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/30",
             selectedValues.length > 0 && "text-primary bg-primary/10"
           )}
           aria-label={`Filter by ${title}`}
         >
-          <Filter className="size-3.5" />
+          <Filter className="size-3" />
           {selectedValues.length > 0 && (
             <span className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-primary" />
           )}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" sideOffset={8} className="w-64 bg-card border border-primary/15 rounded-xl shadow-xl p-2 z-[9999]">
+      <PopoverContent align="start" sideOffset={6} className="w-52 bg-card border border-primary/15 rounded-lg shadow-xl p-1.5 z-[9999]">
         <input
           type="text"
           placeholder={`Search ${title.toLowerCase()}...`}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="w-full text-xs bg-background border border-primary/20 rounded-lg p-2 mb-2 focus:outline-none focus:ring-1 focus:ring-primary text-foreground"
+          className="w-full text-[11px] bg-background border border-primary/20 rounded-md px-2 py-1 mb-1.5 focus:outline-none focus:ring-1 focus:ring-primary text-foreground"
         />
-        <div className="max-h-48 overflow-y-auto space-y-1 pr-1">
+        <div className="max-h-44 overflow-y-auto space-y-0.5 pr-0.5">
           <button
             type="button"
             onClick={clearFilter}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs hover:bg-primary/5 rounded cursor-pointer text-left text-foreground font-semibold transition"
+            className="w-full flex items-center gap-1.5 px-2 py-1 text-[11px] hover:bg-primary/5 rounded cursor-pointer text-left text-foreground font-semibold transition"
           >
-            <CheckSquare className={cn("w-3.5 h-3.5 shrink-0", selectedValues.length === 0 ? "text-primary opacity-100" : "opacity-0")} />
+            <CheckSquare className={cn("w-3 h-3 shrink-0", selectedValues.length === 0 ? "text-primary opacity-100" : "opacity-0")} />
             <span>All values (Clear)</span>
           </button>
           {filteredOptions.length === 0 ? (
-            <p className="text-xs text-center text-muted-foreground py-4">No matches found.</p>
+            <p className="text-[11px] text-center text-muted-foreground py-3">No matches found.</p>
           ) : (
             filteredOptions.map((option) => {
               const selected = selectedValues.some((item) => normalizeValue(item) === normalizeValue(option.value));
@@ -180,11 +180,11 @@ const MultiSelectFilter = ({ title, options, value, onChange }) => {
                   type="button"
                   onClick={() => toggleOption(option.value)}
                   className={cn(
-                    "w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded cursor-pointer text-left transition",
+                    "w-full flex items-center gap-1.5 px-2 py-1 text-[11px] rounded cursor-pointer text-left transition",
                     selected ? "bg-primary/10 text-foreground font-semibold" : "hover:bg-primary/5 text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  <CheckSquare className={cn("w-3.5 h-3.5 shrink-0", selected ? "text-primary" : "text-muted-foreground/40")} />
+                  <CheckSquare className={cn("w-3 h-3 shrink-0", selected ? "text-primary" : "text-muted-foreground/40")} />
                   <span className="truncate">{option.label}</span>
                 </button>
               );
@@ -218,13 +218,13 @@ const SortableHeader = ({ column, children, options = [] }) => {
     <div className="flex items-center gap-1">
       <Button
         variant="ghost"
-        className="h-8 gap-1 px-2 font-semibold hover:bg-primary/10"
+        className="h-6 gap-1 px-1.5 text-[11px] font-semibold hover:bg-primary/10"
         onClick={cycleSort}
         title={direction === "asc" ? "Sort descending" : direction === "desc" ? "Reset sort" : "Sort ascending"}
       >
         {children}
-        {direction === "asc" && <ArrowUp className="size-3.5 text-primary" />}
-        {direction === "desc" && <ArrowDown className="size-3.5 text-primary" />}
+        {direction === "asc" && <ArrowUp className="size-3 text-primary" />}
+        {direction === "desc" && <ArrowDown className="size-3 text-primary" />}
       </Button>
       {options.length > 0 && (
         <MultiSelectFilter title={`Filter ${children}`} options={options} value={filterValue} onChange={handleFilterChange} />
@@ -302,25 +302,25 @@ const Combobox = ({ options, value, onSelect, placeholder, disabled = false, sea
         <button
           type="button"
           disabled={disabled}
-          className="w-full flex items-center justify-between text-sm bg-background border border-primary/20 rounded-lg p-2.5 text-foreground focus:ring-2 focus:ring-primary focus:outline-none min-h-10 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer text-left"
+          className="w-full flex items-center justify-between text-xs bg-background border border-primary/20 rounded-md px-2 py-1.5 text-foreground focus:ring-2 focus:ring-primary focus:outline-none h-8 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer text-left"
         >
-          <span className="truncate font-semibold text-xs">
+          <span className="truncate font-medium text-xs">
             {selectedLabel || placeholder}
           </span>
-          <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
+          <ChevronsUpDown className="ml-2 size-3.5 shrink-0 opacity-50" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" sideOffset={4} className="z-[9999] w-[var(--radix-popover-trigger-width)] bg-card border border-primary/20 rounded-xl shadow-xl p-2">
+      <PopoverContent align="start" sideOffset={4} className="z-[9999] w-[var(--radix-popover-trigger-width)] bg-card border border-primary/20 rounded-lg shadow-xl p-1.5">
         <input
           type="text"
           placeholder={searchPlaceholder}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="w-full text-xs bg-background border border-primary/20 rounded-lg p-2 mb-2 focus:outline-none focus:ring-1 focus:ring-primary text-foreground"
+          className="w-full text-[11px] bg-background border border-primary/20 rounded-md px-2 py-1 mb-1.5 focus:outline-none focus:ring-1 focus:ring-primary text-foreground"
         />
-        <div className="max-h-48 overflow-y-auto space-y-1 pr-1">
+        <div className="max-h-44 overflow-y-auto space-y-0.5 pr-0.5">
           {filteredOptions.length === 0 ? (
-            <p className="text-xs text-center text-muted-foreground py-4">No results found.</p>
+            <p className="text-[11px] text-center text-muted-foreground py-3">No results found.</p>
           ) : (
             filteredOptions.map((option) => {
               const selected = normalizeValue(value?.value) === normalizeValue(option.value);
@@ -330,12 +330,12 @@ const Combobox = ({ options, value, onSelect, placeholder, disabled = false, sea
                   type="button"
                   onClick={() => handleSelect(option)}
                   className={cn(
-                    "w-full text-left rounded-md px-2.5 py-1.5 flex items-center justify-between transition cursor-pointer text-xs",
+                    "w-full text-left rounded px-2 py-1 flex items-center justify-between transition cursor-pointer text-[11px]",
                     selected ? "bg-primary/10 text-foreground font-semibold" : "hover:bg-primary/5 text-muted-foreground hover:text-foreground"
                   )}
                 >
                   <span className="truncate">{option.label}</span>
-                  {selected && <Check className="w-3.5 h-3.5 text-primary shrink-0 ml-1" />}
+                  {selected && <Check className="w-3 h-3 text-primary shrink-0 ml-1" />}
                 </button>
               );
             })
@@ -698,34 +698,30 @@ const RoleManagementTable = () => {
   }
 
   return (
-    // <div className="rounded-xl border bg-card p-4 text-zinc-800 dark:text-white md:p-6">
-    <div className="@container/main glass-surface rounded-2xl p-4 text-zinc-800 dark:text-white md:p-6">
-      <div className="mb-4 flex items-center justify-between gap-4">
-        <h1 className="text-xl font-bold text-primary md:text-2xl">
+    <div className="@container/main glass-surface rounded-xl p-2.5 text-zinc-800 dark:text-white md:p-3">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h1 className="text-base font-bold text-primary sm:text-lg">
           Access Management
         </h1>
-        <Button onClick={handleCreate}>Create Role Access</Button>
+        <Button size="sm" onClick={handleCreate} className="h-7 px-2.5 text-xs">Create Role Access</Button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 py-4">
+      <div className="flex flex-wrap items-center gap-2 py-2">
         <Input
           placeholder="Search all columns..."
           value={globalFilter ?? ""}
           onChange={(event) => setGlobalFilter(event.target.value)}
-          className="max-w-sm"
+          className="h-7 max-w-xs text-xs"
         />
-        <span hidden className="rounded-full border bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
-          Use the filter icons in each column
-        </span>
       </div>
 
-      <div className="rounded-md border p-1">
+      <div className="max-h-[calc(100dvh-13rem)] overflow-auto rounded-md border">
         <Table>
-          <TableHeader>
+          <TableHeader className="sticky top-0 z-10 bg-card shadow-xs">
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => (
-                  <TableHead key={header.id} className="font-bold text-primary">
+                  <TableHead key={header.id} className="h-8 px-2 text-[11px] font-bold text-primary">
                     {header.isPlaceholder
                       ? null
                       : flexRender(
@@ -750,7 +746,7 @@ const RoleManagementTable = () => {
                   )}
                 >
                   {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id}>
+                    <TableCell key={cell.id} className="px-2 py-1.5 text-xs">
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </TableCell>
                   ))}
@@ -758,7 +754,7 @@ const RoleManagementTable = () => {
               ))
             ) : (
               <TableRow>
-                <TableCell colSpan={tableColumns.length} className="h-24 text-center">
+                <TableCell colSpan={tableColumns.length} className="h-20 text-center text-xs">
                   No results.
                 </TableCell>
               </TableRow>
@@ -767,10 +763,11 @@ const RoleManagementTable = () => {
         </Table>
       </div>
 
-      <div className="flex items-center justify-end space-x-2 py-4">
+      <div className="flex items-center justify-end space-x-1.5 py-2">
         <Button
           variant="outline"
           size="sm"
+          className="h-7 px-2.5 text-xs"
           onClick={() => table.previousPage()}
           disabled={!table.getCanPreviousPage()}
         >
@@ -779,6 +776,7 @@ const RoleManagementTable = () => {
         <Button
           variant="outline"
           size="sm"
+          className="h-7 px-2.5 text-xs"
           onClick={() => table.nextPage()}
           disabled={!table.getCanNextPage()}
         >
@@ -787,16 +785,16 @@ const RoleManagementTable = () => {
       </div>
 
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent>
+        <DialogContent className="p-4 sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>
+            <DialogTitle className="text-sm">
               {isCreateMode ? "Create Role Access" : "Edit Role Access"}
             </DialogTitle>
           </DialogHeader>
 
-          <div className="grid gap-6 py-4">
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="employee" className="text-right">
+          <div className="grid gap-3 py-2">
+            <div className="grid grid-cols-4 items-center gap-3">
+              <Label htmlFor="employee" className="text-right text-xs">
                 Employee
               </Label>
               <div className="col-span-3 min-w-0">
@@ -811,8 +809,8 @@ const RoleManagementTable = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="page" className="text-right">
+            <div className="grid grid-cols-4 items-center gap-3">
+              <Label htmlFor="page" className="text-right text-xs">
                 Page
               </Label>
               <div className="col-span-3 min-w-0">
@@ -827,8 +825,8 @@ const RoleManagementTable = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="access" className="text-right">
+            <div className="grid grid-cols-4 items-center gap-3">
+              <Label htmlFor="access" className="text-right text-xs">
                 Access
               </Label>
               <div className="col-span-3 min-w-0">
@@ -843,11 +841,11 @@ const RoleManagementTable = () => {
             </div>
           </div>
 
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsModalOpen(false)}>
+          <DialogFooter className="gap-1.5">
+            <Button variant="outline" size="sm" className="h-7 px-2.5 text-xs" onClick={() => setIsModalOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={handleSave} disabled={saveStatus === "loading"}>
+            <Button size="sm" className="h-7 px-2.5 text-xs" onClick={handleSave} disabled={saveStatus === "loading"}>
               {saveStatus === "loading" && (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />

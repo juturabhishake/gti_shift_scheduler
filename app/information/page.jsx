@@ -12,24 +12,24 @@ const facts = [
 
 export default function InformationPage() {
   return (
-    <div className="@container/main flex-1 px-2 pt-2">
+    <div className="@container/main flex-1 px-1.5 pt-1">
       <PageHeader
         title="Information"
         description="Platform status, versions, and supporting details."
       >
-        <Badge variant="success">All systems operational</Badge>
+        <Badge variant="success" className="text-[10px]">All systems operational</Badge>
       </PageHeader>
 
-      <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2 @3xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2.5 @xl:grid-cols-2 @3xl:grid-cols-4">
         {facts.map((fact) => (
-          <Card key={fact.label} className="gap-3 p-0 py-0">
-            <CardContent className="flex items-center gap-3 px-4 py-4">
-              <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-                <fact.icon className="size-4.5" />
+          <Card key={fact.label} className="gap-2 p-0 py-0">
+            <CardContent className="flex items-center gap-2.5 p-2.5">
+              <div className="grid size-7 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
+                <fact.icon className="size-3.5" />
               </div>
               <div className="min-w-0">
-                <p className="truncate text-xs text-muted-foreground">{fact.label}</p>
-                <p className="truncate text-sm font-medium">{fact.value}</p>
+                <p className="truncate text-[11px] text-muted-foreground">{fact.label}</p>
+                <p className="truncate text-xs font-medium">{fact.value}</p>
               </div>
             </CardContent>
           </Card>

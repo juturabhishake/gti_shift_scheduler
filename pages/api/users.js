@@ -1,7 +1,6 @@
-import { PrismaClient } from "@prisma/client";
 import Cors from "cors";
+import prisma from "@/lib/prisma";
 
-const prisma = new PrismaClient();
 const cors = Cors({ methods: ["GET"], origin: "*" });
 
 function runMiddleware(req, res, fn) {

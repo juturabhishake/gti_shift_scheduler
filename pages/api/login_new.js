@@ -1,6 +1,4 @@
-import { PrismaClient } from "@prisma/client";
-
-const prisma = new PrismaClient();
+import prisma from "@/lib/prisma";
 
 export default async function handler(req, res) {
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
