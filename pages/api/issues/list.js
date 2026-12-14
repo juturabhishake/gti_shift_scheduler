@@ -48,6 +48,7 @@ export default async function handler(req, res) {
         AssignedHandlerEmpId,
         AssignedHandlerName,
         AssignedHandlerStatus,
+        AssignedHandlerOrder,
         ...record
       } = row;
       const key = String(record.Id ?? record.IssueNumber);
@@ -74,13 +75,22 @@ export default async function handler(req, res) {
             HandlerEmpId: String(AssignedHandlerEmpId).trim(),
             HandlerName: AssignedHandlerName || String(AssignedHandlerEmpId).trim(),
             Status: AssignedHandlerStatus || 'Open',
+            Order: AssignedHandlerOrder != null ? Number(AssignedHandlerOrder) : null,
           });
         }
       }
     }
 
     for (const [key, issue] of recordsById) {
-      const handlers = Array.from(handlerMapsByIssue.get(key).values());
+      const idOrder = String(issue.ResponsibleSectionHeadId || '')
+        .split(',')
+        .map((id) => id.trim().toUpperCase())
+        .filter(Boolean);
+      const handlers = Array.from(handlerMapsByIssue.get(key).values()).sort((a, b) => {
+        const oa = a.Order != null ? a.Order : idOrder.indexOf(a.HandlerEmpId.toUpperCase()) + 1000;
+        const ob = b.Order != null ? b.Order : idOrder.indexOf(b.HandlerEmpId.toUpperCase()) + 1000;
+        return oa - ob;
+      });
       const closedCount = handlers.filter((handler) => String(handler.Status).trim().toUpperCase() === 'CLOSED').length;
       issue.HandlerStatuses = handlers;
       issue.HandlerCount = handlers.length;

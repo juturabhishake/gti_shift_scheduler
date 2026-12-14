@@ -37,6 +37,8 @@ const COLUMNS = [
   { key: 'ActualTaskCompletionDate', label: 'Actual Comp.', sortable: true, filterable: true },
   { key: 'TaskCompletionStatusByHandler', label: 'Handler Status', sortable: true, filterable: true, isStatus: true },
   { key: 'TaskCompletionStatusByPPC', label: 'PPC Status', sortable: true, filterable: true, isStatus: true },
+  { key: 'TaskCompletionStatusByRaisedBy', label: 'Raised By Status', sortable: true, filterable: true, isStatus: true },
+  { key: 'HandlerSequenceMode', label: 'Assign Mode', sortable: true, filterable: true },
   { key: 'TaskCompletionPeriod', label: 'Comp. Period', sortable: true, filterable: true },
   { key: 'FormAttachments', label: 'Files', sortable: false, filterable: false },
   { key: 'CreatedBy', label: 'Created By', sortable: true, filterable: true },
@@ -202,6 +204,7 @@ export default function HistoryPage() {
       allUsers={allUsers}
       loading={loading}
       isAdmin={isAdmin}
+      showEditAction
       fromParam="history"
       exportFileName={`mg-major-issues-${activeTab}`}
       dateRange={dateRange}

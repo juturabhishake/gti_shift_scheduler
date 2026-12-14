@@ -9,6 +9,7 @@ import {
   RotateCcw,
   Trash2,
   Eye,
+  Pencil,
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
@@ -57,6 +58,7 @@ export default function MgIssuesDataGrid({
   allUsers = [],
   loading = false,
   isAdmin = false,
+  showEditAction = false,
   fromParam = 'view',
   exportFileName = 'mg-major-issues',
   dateRange,
@@ -296,7 +298,9 @@ export default function MgIssuesDataGrid({
         'S/No': row.SNo ?? '',
         'Issue No.': row.IssueNumber ?? '',
         'PPC Status': row.TaskCompletionStatusByPPC || 'Pending',
+        'Raised By Status': row.TaskCompletionStatusByRaisedBy || 'Pending',
         'PPC Submission': row.SubmissionStatus || 'Pending',
+        'Assign Mode': row.HandlerSequenceMode || 'Individual',
         'Handler Summary': getCellDisplay(row, 'HandlerSummary'),
       };
       columns.forEach((col) => {
@@ -368,6 +372,12 @@ export default function MgIssuesDataGrid({
     );
   };
 
+  const openEdit = (row) => {
+    router.push(
+      `/mg_major_issues/editissuedetails?id=${encodeURIComponent(encryptId(row.Id))}&from=${encodeURIComponent(fromParam)}&back=${encodeURIComponent(fromParam)}`
+    );
+  };
+
   const renderCellContent = (row, col) => {
     const val = getCellDisplay(row, col.key);
     if (col.key === 'IssueNumber') {
@@ -377,7 +387,7 @@ export default function MgIssuesDataGrid({
         </span>
       );
     }
-    if (col.isStatus || col.key === 'SubmissionStatus' || col.key === 'TaskCompletionStatusByPPC' || col.key === 'TaskCompletionStatusByHandler') {
+    if (col.isStatus || col.key === 'SubmissionStatus' || col.key === 'TaskCompletionStatusByPPC' || col.key === 'TaskCompletionStatusByHandler' || col.key === 'TaskCompletionStatusByRaisedBy') {
       return val !== '—' ? <StatusPill status={val} size="xs" /> : <span className="text-muted-foreground">—</span>;
     }
     if (col.key === 'PriorityCategory') {
@@ -619,7 +629,7 @@ export default function MgIssuesDataGrid({
           <table className="w-full border-collapse text-left">
             <thead className="sticky top-0 z-30 bg-primary text-primary-foreground shadow-xs">
               <tr>
-                <th className="sticky left-0 z-40 w-[64px] border-r border-primary-foreground/20 bg-primary px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-primary-foreground whitespace-nowrap">
+                <th className={`sticky left-0 z-40 border-r border-primary-foreground/20 bg-primary px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-primary-foreground whitespace-nowrap ${showEditAction ? 'w-[86px]' : 'w-[64px]'}`}>
                   ACTION
                 </th>
                 <th className="border-r border-primary-foreground/20 px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-primary-foreground whitespace-nowrap">
@@ -701,7 +711,7 @@ export default function MgIssuesDataGrid({
                     }`}
                   >
                     <td className="sticky left-0 z-20 border-r border-border/60 bg-card px-2 py-1 group-hover:bg-muted/60">
-                      <div className="px-2 flex items-center gap-1">
+                      <div className="flex items-center items-center justify-center gap-1">
                         <button
                           type="button"
                           onClick={() => openDetails(row)}
@@ -710,6 +720,16 @@ export default function MgIssuesDataGrid({
                         >
                           <Eye className="size-3.5" />
                         </button>
+                        {showEditAction && (
+                          <button
+                            type="button"
+                            onClick={() => openEdit(row)}
+                            title="Edit Issue"
+                            className="inline-flex size-6 items-center justify-center rounded-md border border-sky-500/30 bg-sky-50 text-sky-700 transition hover:bg-sky-600 hover:text-white dark:bg-sky-500/15 dark:text-sky-300 dark:hover:bg-sky-600 dark:hover:text-white"
+                          >
+                            <Pencil className="size-3" />
+                          </button>
+                        )}
                         {isAdmin && (
                           <button
                             hidden

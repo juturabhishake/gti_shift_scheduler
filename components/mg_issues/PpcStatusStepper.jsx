@@ -65,85 +65,109 @@ export default function PpcStatusStepper({ row }) {
     const submissionKey = submission.toUpperCase();
     const ppcTask = String(row?.TaskCompletionStatusByPPC || '').trim();
     const ppcTaskKey = ppcTask.toUpperCase();
-
-    const stage1State = row?.IssueNumber ? 'complete' : 'pending';
-
-    const stage2State =
-      submissionKey === 'REJECTED'
-        ? 'rejected'
-        : submissionKey === 'SUBMITTED' || submissionKey === 'SOLVED'
-          ? 'complete'
-          : 'open';
-
-    const stage3State =
-      ppcTaskKey === 'CLOSED'
-        ? 'complete'
-        : ppcTaskKey === 'TERMINATED'
-          ? 'rejected'
-          : ppcTaskKey === 'IN PROGRESS'
-            ? 'progress'
-            : ppcTaskKey === 'OPEN'
-              ? 'open'
-              : 'pending';
-
-    const stage4State =
-      allHandlersClosed && ppcTaskKey === 'CLOSED'
-        ? 'complete'
-        : anyHandlerTerminated
-          ? 'rejected'
-          : anyHandlerActive || ppcTaskKey === 'CLOSED'
-            ? 'progress'
-            : 'pending';
+    const raisedByTask = String(row?.TaskCompletionStatusByRaisedBy || '').trim();
+    const raisedByTaskKey = raisedByTask.toUpperCase();
 
     const updatedBy = row?.UpdatedBy || row?.CreatedBy || '—';
     const raisedBy = row?.RaisedPersonName
       ? `${row.RaisedPersonName}${row.RaisedPersonId ? ` (${row.RaisedPersonId})` : ''}`
       : row?.CreatedBy || '—';
 
-    return [
-      {
-        id: 'raised',
-        title: '1. Issue Raised',
-        status: row?.IssueNumber ? 'Created' : 'Pending',
-        state: stage1State,
-        updatedBy: raisedBy,
-        meta: `Date: ${formatShortDate(row?.DateRaised)}`,
-      },
-      {
-        id: 'ppcReview',
-        title: '2. PPC Review',
-        status: submission || 'Pending',
-        state: stage2State,
-        updatedBy,
-        meta: row?.PriorityCategory
-          ? `Priority: ${row.PriorityCategory}`
-          : row?.PpcSubmittedAt
-            ? `At: ${formatDateTime(row.PpcSubmittedAt)}`
-            : 'Awaiting PPC review',
-      },
-      {
-        id: 'ppcClose',
-        title: '3. PPC Task Status',
-        status: ppcTask || 'Pending',
-        state: stage3State,
-        updatedBy,
-        meta: `Target: ${formatShortDate(row?.ExpectedTargetDate)}`,
-      },
-      {
-        id: 'handlerClose',
-        title: '4. Handler Tasks',
-        status: handlers.length
-          ? allHandlersClosed
-            ? `Closed (${closedHandlers}/${handlers.length})`
-            : `${closedHandlers}/${handlers.length} Closed`
+    const stage1 = {
+      id: 'raised',
+      title: '1. Issue Raised',
+      status: row?.IssueNumber ? 'Created' : 'Pending',
+      state: row?.IssueNumber ? 'complete' : 'pending',
+      updatedBy: raisedBy,
+      meta: `Date: ${formatShortDate(row?.DateRaised)}`,
+    };
+
+    const isSolved = submissionKey === 'SOLVED';
+    const isTerminalSubmission = isSolved || submissionKey === 'TERMINATED' || submissionKey === 'REJECTED';
+
+    const stage2 = {
+      id: 'ppcReview',
+      title: '2. PPC Review',
+      status: submission || 'Pending',
+      state: isSolved
+        ? 'complete'
+        : submissionKey === 'REJECTED' || submissionKey === 'TERMINATED'
+          ? 'rejected'
+          : submissionKey === 'SUBMITTED'
+            ? 'complete'
+            : 'open',
+      updatedBy,
+      meta: row?.PriorityCategory
+        ? `Priority: ${row.PriorityCategory}`
+        : row?.PpcSubmittedAt
+          ? `At: ${formatDateTime(row.PpcSubmittedAt)}`
+          : 'Awaiting PPC review',
+    };
+
+    if (isTerminalSubmission) {
+      return [stage1, stage2];
+    }
+
+    const stage3 = {
+      id: 'handlerStatus',
+      title: '3. Handler Status',
+      status: handlers.length
+        ? allHandlersClosed
+          ? `Closed (${closedHandlers}/${handlers.length})`
+          : `${closedHandlers}/${handlers.length} Closed`
+        : submissionKey === 'SUBMITTED'
+          ? 'Pending'
           : 'Unassigned',
-        state: stage4State,
-        updatedBy: handlers.length
-          ? handlers.map((h) => `${h.HandlerName}: ${h.Status}`).join(', ')
-          : updatedBy,
-        meta: row?.UpdatedAt ? `Updated: ${formatDateTime(row.UpdatedAt)}` : '',
-      },
-    ];
+      state:
+        allHandlersClosed
+          ? 'complete'
+          : anyHandlerTerminated
+            ? 'rejected'
+            : submissionKey === 'SUBMITTED' || anyHandlerActive
+              ? 'progress'
+              : 'pending',
+      updatedBy: handlers.length
+        ? handlers.map((h) => `${h.HandlerName}: ${h.Status}`).join(', ')
+        : updatedBy,
+      meta:
+        String(row?.HandlerSequenceMode || '').toLowerCase() === 'sequence'
+          ? 'Mode: Sequence'
+          : 'Mode: Individual',
+    };
+
+    const stage4 = {
+      id: 'ppcClose',
+      title: '4. PPC Status',
+      status: ppcTask || 'Pending',
+      state:
+        ppcTaskKey === 'CLOSED'
+          ? 'complete'
+          : ppcTaskKey === 'TERMINATED'
+            ? 'rejected'
+            : ppcTaskKey === 'IN PROGRESS' || allHandlersClosed
+              ? 'progress'
+              : 'pending',
+      updatedBy,
+      meta: `Target: ${formatShortDate(row?.ExpectedTargetDate)}`,
+    };
+
+    const stage5 = {
+      id: 'raisedByClose',
+      title: '5. Raised By Status',
+      status: raisedByTask || 'Pending',
+      state:
+        raisedByTaskKey === 'CLOSED'
+          ? 'complete'
+          : raisedByTaskKey === 'TERMINATED'
+            ? 'rejected'
+            : ppcTaskKey === 'CLOSED'
+              ? 'open'
+              : 'pending',
+      updatedBy: row?.RaisedByStatusName || raisedBy,
+      meta: row?.UpdatedAt ? `Updated: ${formatDateTime(row.UpdatedAt)}` : '',
+    };
+
+    return [stage1, stage2, stage3, stage4, stage5];
   }, [row]);
 
   function openTip(event, stage) {
@@ -185,7 +209,7 @@ export default function PpcStatusStepper({ row }) {
                 <span className="size-1 rounded-full bg-current opacity-85" />
               </button>
               {idx < stages.length - 1 && (
-                <span className={`h-[2px] w-2.5 ${connectorClass}`} />
+                <span className={`h-[2px] w-2 ${connectorClass}`} />
               )}
             </div>
           );

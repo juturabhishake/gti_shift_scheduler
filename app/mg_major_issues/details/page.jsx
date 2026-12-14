@@ -200,16 +200,19 @@ function IssueDetailsContent() {
       .split(',')
       .map((employeeId) => employeeId.trim())
       .filter(Boolean);
-    return assignedIds.map((employeeId) => {
-      const user = allUsers.find((item) => String(item.EmployeeId) === employeeId);
-      const status = handlers.find((item) => String(item.HandlerEmpId) === employeeId);
-      return {
-        empId: employeeId,
-        name: user?.Username || status?.HandlerName || employeeId,
-        department: user?.Position || user?.Department || 'Section Head',
-        status: status?.Status || 'Open',
-      };
-    });
+    return assignedIds
+      .map((employeeId, idx) => {
+        const user = allUsers.find((item) => String(item.EmployeeId) === employeeId);
+        const status = handlers.find((item) => String(item.HandlerEmpId).toUpperCase() === employeeId.toUpperCase());
+        return {
+          empId: employeeId,
+          order: status?.HandlerOrder != null ? Number(status.HandlerOrder) : idx + 1,
+          name: user?.Username || status?.HandlerName || employeeId,
+          department: user?.Position || user?.Department || 'Section Head',
+          status: status?.Status || 'Open',
+        };
+      })
+      .sort((a, b) => a.order - b.order);
   }, [allUsers, handlers, record]);
   const sortedLogs = useMemo(
     () =>
@@ -231,31 +234,42 @@ function IssueDetailsContent() {
   }, [commentLogs, logFilter, sortedLogs]);
   const ppcSubmission = String(record?.SubmissionStatus || '').trim().toLowerCase();
   const ppcTaskStatus = String(record?.TaskCompletionStatusByPPC || '').trim().toLowerCase();
+  const raisedByTaskStatus = String(record?.TaskCompletionStatusByRaisedBy || '').trim().toLowerCase();
   const allHandlersClosed = assignments.length > 0 && assignments.every((handler) => String(handler.status).trim().toLowerCase() === 'closed');
-  const issueIsClosed = allHandlersClosed && ppcTaskStatus === 'closed';
-  const progressSteps = [
-    { label: 'Issue Raised', state: 'complete', detail: formatDate(record?.DateRaised) },
-    {
-      label: 'PPC Review',
-      state: ppcSubmission === 'rejected' ? 'rejected' : ['submitted', 'solved'].includes(ppcSubmission) ? 'complete' : 'active',
-      detail: record?.SubmissionStatus || 'Awaiting review',
-    },
-    {
-      label: 'PPC Close',
-      state: ppcTaskStatus === 'closed' ? 'complete' : ppcSubmission === 'submitted' ? 'active' : 'pending',
-      detail: record?.TaskCompletionStatusByPPC || 'Pending',
-    },
-    {
-      label: 'Handler Tasks',
-      state: allHandlersClosed ? 'complete' : ppcSubmission === 'submitted' && ppcTaskStatus === 'closed' ? 'active' : 'pending',
-      detail: `${assignments.filter((handler) => String(handler.status).toLowerCase() === 'closed').length}/${assignments.length} closed`,
-    },
-    {
-      label: 'Issue Closed',
-      state: issueIsClosed ? 'complete' : 'pending',
-      detail: issueIsClosed ? 'Closed' : 'Open',
-    },
-  ];
+  const isTerminalAtPpc = ['solved', 'terminated', 'rejected'].includes(ppcSubmission);
+  const issueIsClosed = ['solved', 'terminated'].includes(ppcSubmission) || (allHandlersClosed && ppcTaskStatus === 'closed' && raisedByTaskStatus === 'closed');
+  const progressSteps = isTerminalAtPpc
+    ? [
+        { label: 'Issue Raised', state: 'complete', detail: formatDate(record?.DateRaised) },
+        {
+          label: 'PPC Review',
+          state: ppcSubmission === 'solved' ? 'complete' : 'rejected',
+          detail: record?.SubmissionStatus || 'Stopped',
+        },
+      ]
+    : [
+        { label: 'Issue Raised', state: 'complete', detail: formatDate(record?.DateRaised) },
+        {
+          label: 'PPC Submitted',
+          state: ppcSubmission === 'submitted' ? 'complete' : 'active',
+          detail: record?.SubmissionStatus || 'Awaiting review',
+        },
+        {
+          label: 'Handler Status',
+          state: allHandlersClosed ? 'complete' : ppcSubmission === 'submitted' ? 'active' : 'pending',
+          detail: `${assignments.filter((handler) => String(handler.status).toLowerCase() === 'closed').length}/${assignments.length} closed`,
+        },
+        {
+          label: 'PPC Status',
+          state: ppcTaskStatus === 'closed' ? 'complete' : ppcTaskStatus === 'terminated' ? 'rejected' : allHandlersClosed ? 'active' : 'pending',
+          detail: record?.TaskCompletionStatusByPPC || 'Pending',
+        },
+        {
+          label: 'Raised By Status',
+          state: raisedByTaskStatus === 'closed' ? 'complete' : raisedByTaskStatus === 'terminated' ? 'rejected' : ppcTaskStatus === 'closed' ? 'active' : 'pending',
+          detail: record?.TaskCompletionStatusByRaisedBy || 'Pending',
+        },
+      ];
   if (isAccessLoading || loading) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
@@ -366,7 +380,7 @@ function IssueDetailsContent() {
               </div>
             </section>
 
-            <ProgressTracker steps={progressSteps} rejected={ppcSubmission === 'rejected'} handlers={assignments} />
+            <ProgressTracker steps={progressSteps} rejected={ppcSubmission === 'rejected' || ppcSubmission === 'terminated'} terminalLabel={ppcSubmission === 'rejected' ? 'PPC Rejected' : ppcSubmission === 'terminated' ? 'PPC Terminated' : ''} handlers={assignments} />
 
             <section className="rounded-lg border border-border bg-card p-2">
               <div className="mb-1.5 flex items-center justify-between">
@@ -523,7 +537,7 @@ function SummaryItem({ label, value, icon: Icon }) {
   );
 }
 
-function ProgressTracker({ steps, rejected, handlers }) {
+function ProgressTracker({ steps, rejected, terminalLabel = '', handlers = [] }) {
   const [handlerPopup, setHandlerPopup] = useState(null);
   const closeTimer = useRef(null);
 
@@ -572,10 +586,10 @@ function ProgressTracker({ steps, rejected, handlers }) {
     <section className="relative rounded-lg border border-border bg-card p-2">
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <h3 className="text-xs font-semibold">Current Progress</h3>
-        {rejected && <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] font-semibold text-destructive">PPC Rejected</span>}
+        {rejected && <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] font-semibold text-destructive">{terminalLabel || 'PPC Rejected'}</span>}
       </div>
       <div className="lg:overflow-x-auto lg:pb-1">
-        <div className="grid grid-cols-2 gap-1.5 lg:flex lg:min-w-[560px] lg:items-start lg:gap-0">
+        <div className={`grid grid-cols-2 gap-1.5 lg:flex lg:items-start lg:gap-0 ${steps.length > 2 ? 'lg:min-w-[560px]' : 'lg:min-w-0 lg:max-w-md'}`}>
           {steps.map((step, index) => {
             const Icon = step.state === 'complete' ? Check : step.state === 'rejected' ? CircleX : Circle;
             const iconClass = step.state === 'complete'
@@ -602,7 +616,7 @@ function ProgressTracker({ steps, rejected, handlers }) {
             return (
               <React.Fragment key={step.label}>
                   <div className="min-w-0 rounded-md bg-muted/30 p-1.5 text-left lg:flex lg:w-24 lg:shrink-0 lg:flex-col lg:items-center lg:bg-transparent lg:p-0 lg:text-center">
-                  {step.label === 'Handler Tasks' ? (
+                  {step.label === 'Handler Status' ? (
                     <button
                       type="button"
                       aria-expanded={Boolean(handlerPopup)}

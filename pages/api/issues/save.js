@@ -33,6 +33,10 @@ const ISSUE_XML_FIELDS = [
   'TaskCompletionStatusByHandler',
   'TaskCompletionStatusByPPC',
   'TaskCompletionPeriod',
+  'RaisedByStatusEmpId',
+  'RaisedByStatusName',
+  'TaskCompletionStatusByRaisedBy',
+  'HandlerSequenceMode',
   'UserTag',
 ];
 
@@ -80,6 +84,23 @@ export default async function handler(req, res) {
 
   if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
     return res.status(400).json({ error: 'A JSON object payload is required' });
+  }
+
+  const submissionKey = String(req.body.SubmissionStatus || '').trim().toLowerCase();
+  const hasAssignedHeads = String(req.body.ResponsibleSectionHeadId || '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean).length > 0;
+
+  if (submissionKey === 'submitted' && !hasAssignedHeads) {
+    return res.status(400).json({
+      error: 'Please assign at least one Responsible Section Head before setting Submission Status to Submitted.',
+    });
+  }
+  if ((submissionKey === 'solved' || submissionKey === 'terminated') && hasAssignedHeads) {
+    return res.status(400).json({
+      error: `Remove all assigned handlers before setting Submission Status to ${req.body.SubmissionStatus}.`,
+    });
   }
 
   let payloadXml;

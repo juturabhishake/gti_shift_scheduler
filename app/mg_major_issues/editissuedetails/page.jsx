@@ -185,6 +185,7 @@ const AUDIT_FIELD_LOCATIONS = {
   'Responsible Section Head ID': ['Main Form', 'Issue Details'],
   'Responsible Section Head': ['Main Form', 'Issue Details'],
   'Responsible Section Head Name': ['Main Form', 'Issue Details'],
+  'Handler Sequence Mode': ['PPC', 'PPC Review & Target'],
   'Priority Category': ['PPC', 'PPC Review & Target'],
   'Expected Target Date': ['PPC', 'PPC Review & Target'],
   'Submission Status': ['PPC', 'PPC Review & Target'],
@@ -198,6 +199,7 @@ const AUDIT_FIELD_LOCATIONS = {
   'Task Status By Handler': ['Task Status', 'Task Completion Status — By Handler'],
   'PPC Completion Status': ['Task Status', 'Task Completion Status — By PPC'],
   'Task Status By PPC': ['Task Status', 'Task Completion Status — By PPC'],
+  'Raised By Completion Status': ['Task Status', 'Task Completion Status — By Raised By'],
   'Created By': ['Stats', 'Record Metadata & Audit Details'],
   'Created At': ['Stats', 'Record Metadata & Audit Details'],
   'Updated By': ['Stats', 'Record Metadata & Audit Details'],
@@ -361,10 +363,16 @@ function EditIssueDetailsContent() {
   const encryptedId = searchParams.get('id') || '';
   const id = encryptedId ? decryptId(encryptedId) : null;
   const from = searchParams.get('from') === 'history' ? 'history' : 'view';
+  const backParam = searchParams.get('back');
   const returnPath = from === 'history' ? '/mg_major_issues/history' : '/mg_major_issues/view';
   const detailsPath = encryptedId
     ? `/mg_major_issues/details?id=${encodeURIComponent(encryptedId)}&from=${from}`
     : returnPath;
+  const backPath = backParam === 'history'
+    ? '/mg_major_issues/history'
+    : backParam === 'view'
+      ? '/mg_major_issues/view'
+      : detailsPath;
   const { isLoading: isAccessLoading, hasAccess } = useAccessCheck(2034);
   const { isLoading: isAdminLoading, hasAccess: isAdmin } = useAdminAccessCheck(2034);
   const { currentUser, allUsers, dropdowns } = useIssues();
@@ -509,44 +517,82 @@ function EditIssueDetailsContent() {
     issue?.RaisedPersonId && issue?.TypeOfRequest && issue?.Description && issue?.EffectsOn &&
     issue?.ResponsibleSection && issue?.FirstLevelInformedId
   );
-  const isPpcSubmitted = Boolean(
-    issueDetailsComplete && String(issue?.SubmissionStatus || '').trim().toLowerCase() === 'submitted'
-  );
+  const submissionKey = String(issue?.SubmissionStatus || '').trim().toLowerCase();
+  const isPpcSubmitted = Boolean(issueDetailsComplete && submissionKey === 'submitted');
+  const isTerminalSubmission = Boolean(submissionKey === 'solved' || submissionKey === 'terminated');
   const isPpcClosed = String(issue?.TaskCompletionStatusByPPC || '').trim().toLowerCase() === 'closed';
-  const isHandlerUnlocked = isPpcSubmitted && isPpcClosed;
+  const isRaisedByClosed = String(issue?.TaskCompletionStatusByRaisedBy || '').trim().toLowerCase() === 'closed';
   const allHandlersClosed = assignedHeadIds.length > 0 && assignedHeadIds.every((employeeId) => {
     const status = handlers.find((handler) => String(handler.HandlerEmpId || '').toUpperCase() === employeeId.toUpperCase())?.Status;
     return String(status || '').toLowerCase() === 'closed';
   });
-  const isClosed = isPpcClosed && allHandlersClosed;
+  const isClosed = Boolean(isTerminalSubmission || (isPpcClosed && allHandlersClosed && isRaisedByClosed));
+  const sequenceMode = String(issue?.HandlerSequenceMode || 'Individual').trim().toLowerCase() === 'sequence' ? 'Sequence' : 'Individual';
+  const activeSequenceEmpId = useMemo(() => {
+    if (sequenceMode !== 'Sequence' || !isPpcSubmitted) return '';
+    return assignedHeadIds.find((employeeId) => {
+      const status = handlers.find((handler) => String(handler.HandlerEmpId || '').toUpperCase() === employeeId.toUpperCase())?.Status;
+      return String(status || '').trim().toLowerCase() !== 'closed';
+    }) || '';
+  }, [sequenceMode, isPpcSubmitted, assignedHeadIds, handlers]);
   const myHandlerRecord = handlers.find(
     (handler) => String(handler.HandlerEmpId || '').trim().toUpperCase() === currentEmpId.toUpperCase()
   );
   const isMyHandlerClosed = Boolean(
     isAssignedHead && String(myHandlerRecord?.Status || '').trim().toLowerCase() === 'closed'
   );
+  const isHandlerTurn = Boolean(
+    isAssignedHead && (
+      sequenceMode !== 'Sequence' ||
+      (activeSequenceEmpId && activeSequenceEmpId.toUpperCase() === currentEmpId.toUpperCase())
+    )
+  );
+  const isWaitingSequenceTurn = Boolean(isAssignedHead && isPpcSubmitted && !allHandlersClosed && !isMyHandlerClosed && !isHandlerTurn);
+  const isHandlerUnlocked = isPpcSubmitted;
   const isUserTaskClosed = Boolean(
     !isAdmin && (
       isClosed ||
-      (isPPC && isPpcClosed && (!isAssignedHead || isMyHandlerClosed)) ||
-      (isAssignedHead && isMyHandlerClosed)
+      (isPPC && isPpcClosed && !isAssignedHead && !isRaisedPerson) ||
+      (isAssignedHead && !isPPC && !isRaisedPerson && (isMyHandlerClosed || isWaitingSequenceTurn)) ||
+      (isRaisedPerson && !isPPC && !isAssignedHead && isRaisedByClosed)
     )
   );
   const userClosedLockReason = isMyHandlerClosed
     ? 'You have closed your task status. Editing is locked.'
-    : isPpcClosed && isPPC
-      ? 'You have closed PPC task status. Editing is locked.'
-      : 'Issue is closed. Changes are locked.';
-  const canEditDetails = Boolean(isAdmin || (!isClosed && !isUserTaskClosed && (isRaisedPerson || isPPC || isAssignedHead)));
-  const canEditPpc = Boolean(isAdmin || (!isClosed && !isUserTaskClosed && isPPC && issueDetailsComplete));
-  const canEditPpcTaskStatus = Boolean(isAdmin || (isPpcSubmitted && !isClosed && !isUserTaskClosed && isPPC));
-  const canEditHandler = Boolean(isAdmin || (isHandlerUnlocked && !isClosed && !isUserTaskClosed && isAssignedHead));
-  const canUploadAttachments = Boolean(isAdmin || (isPpcSubmitted && !isClosed && !isUserTaskClosed && (isPPC || isAssignedHead || isRaisedPerson)));
+    : isWaitingSequenceTurn
+      ? 'Waiting for previous handler in sequence to close.'
+      : isPpcClosed && isPPC
+        ? 'You have closed PPC task status. Editing is locked.'
+        : isRaisedByClosed && isRaisedPerson
+          ? 'You have closed the issue. Editing is locked.'
+          : 'Issue is closed. Changes are locked.';
+  const canEditDetails = Boolean(
+    isAdmin || (
+      !isClosed && !isUserTaskClosed && (
+        (isPPC && !isPpcClosed) ||
+        (isAssignedHead && !isMyHandlerClosed && (!isPpcSubmitted || isHandlerTurn)) ||
+        (isRaisedPerson && !isRaisedByClosed)
+      )
+    )
+  );
+  const canEditPpc = Boolean(isAdmin || (!isClosed && !isPpcClosed && isPPC && issueDetailsComplete));
+  const canEditHandler = Boolean(isAdmin || (isHandlerUnlocked && !isClosed && !isMyHandlerClosed && isHandlerTurn));
+  const canEditPpcTaskStatus = Boolean(isAdmin || (isPpcSubmitted && allHandlersClosed && !isPpcClosed && !isClosed && isPPC));
+  const canEditRaisedByStatus = Boolean(isAdmin || (isPpcSubmitted && allHandlersClosed && isPpcClosed && !isRaisedByClosed && !isClosed && isRaisedPerson));
+  const canUploadAttachments = Boolean(
+    isAdmin || (
+      isPpcSubmitted && !isClosed && !isUserTaskClosed && (
+        (isPPC && !isPpcClosed) ||
+        (isAssignedHead && !isMyHandlerClosed && isHandlerTurn) ||
+        (isRaisedPerson && !isRaisedByClosed)
+      )
+    )
+  );
   const canPostComment = Boolean(isAdmin || (isPpcSubmitted && !isClosed && !isUserTaskClosed));
   const ppcLockReason = isClosed
     ? 'Issue is closed.'
-    : isUserTaskClosed
-      ? userClosedLockReason
+    : isPpcClosed && isPPC
+      ? 'You have closed PPC task status. Editing is locked.'
       : !issueDetailsComplete
         ? 'Complete issue details before editing PPC review.'
         : !isPPC
@@ -558,17 +604,34 @@ function EditIssueDetailsContent() {
       ? 'Issue is closed. Changes are locked.'
       : isUserTaskClosed
         ? userClosedLockReason
-        : String(issue?.SubmissionStatus || '').trim().toLowerCase() === 'rejected'
+        : submissionKey === 'rejected'
           ? 'PPC review was rejected.'
-          : String(issue?.SubmissionStatus || '').trim().toLowerCase() === 'solved'
+          : submissionKey === 'solved'
             ? 'PPC has already solved this issue.'
-            : !isPpcSubmitted
-              ? issueDetailsComplete ? 'PPC review must be submitted first.' : 'Issue details must be saved first.'
-              : '';
+            : submissionKey === 'terminated'
+              ? 'PPC terminated this issue.'
+              : !isPpcSubmitted
+                ? issueDetailsComplete ? 'PPC review must be submitted first.' : 'Issue details must be saved first.'
+                : '';
   const handlerLockReason = ppcStatusLockReason ||
-    (!isPpcClosed ? 'PPC must close Task Completion Status by PPC before handler inputs unlock.' : '') ||
+    (isMyHandlerClosed ? 'You have closed your task status. Editing is locked.' : '') ||
+    (isWaitingSequenceTurn ? 'Waiting for previous handler in sequence to complete and close.' : '') ||
     (!isAssignedHead ? 'Only assigned section heads can update handler work.' : '');
-  const taskStatusLockReason = ppcStatusLockReason || (!isPPC ? 'Only PPC can update PPC task status.' : '');
+  const taskStatusLockReason = isAdmin
+    ? ''
+    : isClosed
+      ? 'Issue is closed. Changes are locked.'
+      : isUserTaskClosed
+        ? userClosedLockReason
+        : !isPpcSubmitted
+          ? 'PPC review must be submitted first.'
+          : !allHandlersClosed
+            ? 'All assigned handlers must close their tasks before PPC can close PPC Status.'
+            : !isPpcClosed && !isPPC
+              ? 'Only PPC can update PPC task status.'
+              : isPpcClosed && !isRaisedPerson
+                ? 'Waiting for the raised person to close Raised By Status.'
+                : '';
   const attachmentLockReason = ppcStatusLockReason || 'You do not have permission to upload attachments.';
 
   const sortedLogs = useMemo(
@@ -704,21 +767,47 @@ function EditIssueDetailsContent() {
     }
   }
 
+  async function syncHandlerOrders(orderedIds) {
+    if (!issue?.Id || !orderedIds?.length) return;
+    await fetch('/api/issues/handler-status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        issueId: issue.Id,
+        issueNumber,
+        orders: orderedIds.map((empId, index) => ({
+          handlerEmpId: empId,
+          handlerName: headName(empId),
+          order: index + 1,
+        })),
+      }),
+    }).catch(() => {});
+  }
+
+  function resolveAllowedHeadIds(selectedIds) {
+    const allowedIds = isAdmin
+      ? selectedIds
+      : [...originalHeadIds, ...selectedIds].filter(
+          (value, index, values) => values.findIndex((item) => item.toUpperCase() === value.toUpperCase()) === index
+        );
+    return selectedIds
+      .filter((value) => allowedIds.some((idVal) => idVal.toUpperCase() === value.toUpperCase()))
+      .concat(allowedIds.filter((value) => !selectedIds.some((idVal) => idVal.toUpperCase() === value.toUpperCase())));
+  }
+
   async function saveIssueDetails() {
     if (!canEditDetails) {
       toast.error('You do not have permission to edit issue details.');
       return;
     }
-    const selectedIds = String(issue.ResponsibleSectionHeadId || '').split(',').map((value) => value.trim()).filter(Boolean);
-    const allowedIds = isAdmin
-      ? selectedIds
-      : [...originalHeadIds, ...selectedIds].filter((value, index, values) => values.findIndex((item) => item.toUpperCase() === value.toUpperCase()) === index);
-    const selectedNames = allowedIds.map(headName).join(', ');
+    const selectedIds = canEditPpc ? assignedHeadIds : [...originalHeadIds];
+    const orderedAllowedIds = resolveAllowedHeadIds(selectedIds);
+    const selectedNames = orderedAllowedIds.map(headName).join(', ');
     const saved = await saveFields(
       'details',
       {
         ...issue,
-        ResponsibleSectionHeadId: allowedIds.join(', '),
+        ResponsibleSectionHeadId: orderedAllowedIds.join(', '),
         ResponsibleSectionHeadName: selectedNames,
         DateRaised: dateValue(issue.DateRaised),
         TimeRaised: timeValue(issue.TimeRaised),
@@ -726,11 +815,51 @@ function EditIssueDetailsContent() {
       'Issue details saved.',
       ['IssueNumber', 'DateRaised', 'TimeRaised', 'RaisedSection', 'SubSection', 'RaisedPersonId', 'TypeOfRequest', 'Description', 'EffectsOn', 'ResponsibleSection', 'FirstLevelInformedId']
     );
-    if (saved && !isAdmin) setOriginalHeadIds((current) => Array.from(new Set([...current, ...allowedIds])));
+    if (saved) {
+      if (canEditPpc && orderedAllowedIds.length) await syncHandlerOrders(orderedAllowedIds);
+      if (!isAdmin) setOriginalHeadIds((current) => Array.from(new Set([...current, ...orderedAllowedIds])));
+      await refreshHistory().catch(() => {});
+    }
+  }
+
+  async function savePpcReview() {
+    if (!canEditPpc) {
+      toast.error(ppcLockReason);
+      return;
+    }
+    const orderedAllowedIds = resolveAllowedHeadIds(assignedHeadIds);
+    const subKey = String(issue.SubmissionStatus || '').trim().toLowerCase();
+    if (subKey === 'submitted' && orderedAllowedIds.length === 0) {
+      toast.error('Please assign at least one Responsible Section Head before submitting.');
+      return;
+    }
+    if ((subKey === 'solved' || subKey === 'terminated') && orderedAllowedIds.length > 0) {
+      toast.error(`Remove all assigned handlers before setting Submission Status to ${issue.SubmissionStatus}.`);
+      return;
+    }
+    const selectedNames = orderedAllowedIds.map(headName).join(', ');
+    const saved = await saveFields(
+      'ppc',
+      {
+        PriorityCategory: issue.PriorityCategory,
+        ExpectedTargetDate: dateValue(issue.ExpectedTargetDate),
+        SubmissionStatus: issue.SubmissionStatus,
+        ResponsibleSectionHeadId: orderedAllowedIds.join(', '),
+        ResponsibleSectionHeadName: selectedNames,
+        HandlerSequenceMode: sequenceMode,
+      },
+      'PPC review saved.',
+      ['PriorityCategory', 'ExpectedTargetDate', 'SubmissionStatus']
+    );
+    if (saved) {
+      if (orderedAllowedIds.length) await syncHandlerOrders(orderedAllowedIds);
+      if (!isAdmin) setOriginalHeadIds((current) => Array.from(new Set([...current, ...orderedAllowedIds])));
+      await refreshHistory().catch(() => {});
+    }
   }
 
   function updateAssigneesDraft(nextIds) {
-    if (!canEditDetails) {
+    if (!canEditPpc) {
       toast.error('You do not have permission to update assignees.');
       return;
     }
@@ -741,6 +870,15 @@ function EditIssueDetailsContent() {
       ResponsibleSectionHeadId: cleanIds.join(', '),
       ResponsibleSectionHeadName: selectedNames,
     }));
+  }
+
+  function handleReorderAssignees(nextIds) {
+    if (sequenceMode !== 'Sequence') return;
+    if (!canEditPpc) {
+      toast.error('You do not have permission to reorder assignees.');
+      return;
+    }
+    updateAssigneesDraft(nextIds);
   }
 
   function handleToggleAssignee(user, shouldAdd) {
@@ -922,10 +1060,13 @@ function EditIssueDetailsContent() {
   }
 
   async function saveHandlerStatus(handler, status) {
-    if (!isAdmin && (!isHandlerUnlocked || isClosed || isUserTaskClosed || String(handler.HandlerEmpId).toUpperCase() !== currentEmpId.toUpperCase())) {
-      toast.error(isUserTaskClosed ? userClosedLockReason : 'Only the assigned section head (after PPC close) can update this status.');
+    if (!isAdmin && (!isHandlerUnlocked || isClosed || isMyHandlerClosed || !isHandlerTurn || String(handler.HandlerEmpId).toUpperCase() !== currentEmpId.toUpperCase())) {
+      toast.error(isMyHandlerClosed || isWaitingSequenceTurn ? userClosedLockReason : 'Only the active assigned section head (after PPC submission) can update this status.');
       return;
     }
+    const handlerIndex = assignedHeadIds.findIndex(
+      (idVal) => idVal.toUpperCase() === String(handler.HandlerEmpId || '').trim().toUpperCase()
+    );
     try {
       const response = await fetch('/api/issues/handler-status', {
         method: 'POST',
@@ -936,6 +1077,7 @@ function EditIssueDetailsContent() {
           handlerEmpId: handler.HandlerEmpId,
           handlerName: handler.HandlerName || headName(handler.HandlerEmpId),
           status,
+          handlerOrder: handlerIndex >= 0 ? handlerIndex + 1 : null,
           userTag: getUserTag(),
         }),
       });
@@ -1031,15 +1173,19 @@ function EditIssueDetailsContent() {
               allUsers={allUsers}
               handlers={handlers}
               raisedPersonId={issue.RaisedPersonId || ''}
-              canAdd={canEditDetails}
+              canAdd={canEditPpc}
               canRemove={isAdmin}
-              saving={saving === 'details'}
+              canReorder={canEditPpc && sequenceMode === 'Sequence'}
+              sequenceMode={sequenceMode}
+              activeSequenceEmpId={activeSequenceEmpId}
+              saving={saving === 'details' || saving === 'ppc'}
               onToggle={handleToggleAssignee}
               onRemove={handleRemoveAssignee}
+              onReorder={handleReorderAssignees}
             />
           </Field>
         </div>
-        {(isAssignedHead || isPPC || isAdmin) && (
+        {(isAssignedHead || isPPC || isRaisedPerson || isAdmin) && (
           <div className="space-y-1.5 rounded-lg border border-border/80 bg-muted/20 p-2">
             <p className="text-[10px] font-semibold text-foreground">Quick Task Status</p>
             <div className="grid grid-cols-1 gap-1.5 @xs:grid-cols-2">
@@ -1051,11 +1197,11 @@ function EditIssueDetailsContent() {
                   HandlerName: headName(currentEmpId),
                   Status: 'Open',
                 };
-                const canUpdateMyStatus = Boolean(isAdmin || (isHandlerUnlocked && !isClosed && !isUserTaskClosed));
+                const canUpdateMyStatus = Boolean(isAdmin || (isHandlerUnlocked && !isClosed && !isMyHandlerClosed && isHandlerTurn));
                 return (
                   <Field
                     label="Your Task Status"
-                    hint={!canUpdateMyStatus && !isClosed ? (isUserTaskClosed ? 'Locked after closing.' : 'Unlocks after PPC closes status.') : undefined}
+                    hint={!canUpdateMyStatus && !isClosed ? (isMyHandlerClosed ? 'Locked after closing.' : isWaitingSequenceTurn ? 'Waiting for previous handler.' : 'Unlocks after PPC submits.') : undefined}
                   >
                     <Combobox
                       className="h-7 text-[11px]"
@@ -1071,7 +1217,7 @@ function EditIssueDetailsContent() {
               {(isPPC || isAdmin) && (
                 <Field
                   label="PPC Task Status"
-                  hint={!canEditPpcTaskStatus && !isClosed ? 'Submit PPC Review to update.' : undefined}
+                  hint={!canEditPpcTaskStatus && !isClosed ? (isPpcClosed ? 'Locked after closing.' : !allHandlersClosed ? 'Unlocks after all handlers close.' : 'Submit PPC Review first.') : undefined}
                 >
                   <Combobox
                     className="h-7 text-[11px]"
@@ -1085,6 +1231,34 @@ function EditIssueDetailsContent() {
                       }
                     }}
                     placeholder="Select PPC status"
+                  />
+                </Field>
+              )}
+              {(isRaisedPerson || isAdmin) && (
+                <Field
+                  label="Raised By Status"
+                  hint={!canEditRaisedByStatus && !isClosed ? (isRaisedByClosed ? 'Issue closed.' : 'Unlocks after PPC closes status.') : undefined}
+                >
+                  <Combobox
+                    className="h-7 text-[11px]"
+                    options={dropdowns.TaskCompletionStatusByPPC || handleLabels}
+                    value={issue.TaskCompletionStatusByRaisedBy || ''}
+                    disabled={!canEditRaisedByStatus || Boolean(saving)}
+                    onChange={(value) => {
+                      updateIssue('TaskCompletionStatusByRaisedBy', value);
+                      if (value) {
+                        saveFields(
+                          'raisedByStatus',
+                          {
+                            TaskCompletionStatusByRaisedBy: value,
+                            RaisedByStatusEmpId: currentEmpId,
+                            RaisedByStatusName: headName(currentEmpId),
+                          },
+                          'Raised by task status saved.'
+                        );
+                      }
+                    }}
+                    placeholder="Select final status"
                   />
                 </Field>
               )}
@@ -1128,7 +1302,7 @@ function EditIssueDetailsContent() {
     <main className="mx-auto w-full min-w-0 space-y-2 p-2 [&_button]:cursor-pointer [&_button:disabled]:cursor-not-allowed">
       <header className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5">
         <div className="flex min-w-0 items-center gap-2">
-          <button type="button" onClick={() => router.push(detailsPath)} aria-label="Back to issue details" className="rounded-md border border-border p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+          <button type="button" onClick={() => router.push(backPath)} aria-label="Back" className="rounded-md border border-border p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
             <ArrowLeft className="size-3.5" />
           </button>
           <div className="min-w-0">
@@ -1373,14 +1547,56 @@ function EditIssueDetailsContent() {
 
             {activeTab === 'ppc' && (
               <section className="space-y-2">
-                <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-violet-500/10 text-violet-600"><ClipboardCheck className="size-3.5" /></span><div><h2 className="text-xs font-bold">PPC Review</h2><p className="text-[10px] text-muted-foreground">Priority, target date, and submission state.</p></div></div>
+                <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-violet-500/10 text-violet-600"><ClipboardCheck className="size-3.5" /></span><div><h2 className="text-xs font-bold">PPC Review</h2><p className="text-[10px] text-muted-foreground">Priority, target date, handler assignment, and submission state.</p></div></div>
                 {!canEditPpc && !isAdmin && <p className="flex items-center gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3 shrink-0" />{ppcLockReason}</p>}
                 <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">
                   <Field label="Priority Category">{canEditPpc ? <Combobox className="h-7 text-[11px]" options={dropdowns.PriorityCategory || []} value={issue.PriorityCategory || ''} onChange={(value) => updateIssue('PriorityCategory', value)} /> : <ReadValue value={issue.PriorityCategory} />}</Field>
                   <Field label="Expected Target Date">{canEditPpc ? <input type="date" value={dateValue(issue.ExpectedTargetDate)} onChange={(event) => { const target = event.target.value; setIssue((current) => ({ ...current, ExpectedTargetDate: target, TaskCompletionPeriod: periodBetween(target, current.ActualTaskCompletionDate) })); }} className={INPUT_CLASS} /> : <ReadValue value={dateLabel(issue.ExpectedTargetDate)} />}</Field>
                   <Field label="Submission Status">{canEditPpc ? <Combobox className="h-7 text-[11px]" options={dropdowns.SubmissionStatus || []} value={issue.SubmissionStatus || ''} onChange={(value) => updateIssue('SubmissionStatus', value)} /> : <ReadValue value={issue.SubmissionStatus} />}</Field>
                   <Field label="Submitted At"><ReadValue value={dateTimeLabel(issue.PpcSubmittedAt || issue.ppcsubmittedat)} /></Field>
+                  <Field label="Handler Execution Mode" wide>
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {['Individual', 'Sequence'].map((mode) => {
+                        const isSelected = sequenceMode === mode;
+                        return (
+                          <button
+                            key={mode}
+                            type="button"
+                            disabled={!canEditPpc || Boolean(saving)}
+                            onClick={() => updateIssue('HandlerSequenceMode', mode)}
+                            className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                              isSelected
+                                ? 'border-primary bg-primary text-primary-foreground shadow-xs'
+                                : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
+                            }`}
+                          >
+                            <span className={`size-2 rounded-full border ${isSelected ? 'border-primary-foreground bg-primary-foreground' : 'border-muted-foreground/50'}`} />
+                            <span>{mode}</span>
+                          </button>
+                        );
+                      })}
+                      <span className="text-[10px] text-muted-foreground">
+                        {sequenceMode === 'Sequence' ? 'Handlers work & close strictly in order (drag to reorder).' : 'All assigned handlers can work & close independently.'}
+                      </span>
+                    </div>
+                  </Field>
                 </div>
+                <AssignedHeadsCard
+                  assignedIds={assignedHeadIds}
+                  lockedIds={isAdmin ? [] : originalHeadIds}
+                  allUsers={allUsers}
+                  handlers={handlers}
+                  raisedPersonId={issue.RaisedPersonId || ''}
+                  canAdd={canEditPpc}
+                  canRemove={isAdmin}
+                  canReorder={canEditPpc && sequenceMode === 'Sequence'}
+                  sequenceMode={sequenceMode}
+                  activeSequenceEmpId={activeSequenceEmpId}
+                  saving={saving === 'ppc' || saving === 'details'}
+                  onToggle={handleToggleAssignee}
+                  onRemove={handleRemoveAssignee}
+                  onReorder={handleReorderAssignees}
+                />
                 <SectionAttachmentBox
                   title="Investigation Attachments (Optional)"
                   description="Optional files attached by PPC during investigation."
@@ -1393,7 +1609,7 @@ function EditIssueDetailsContent() {
                   onDelete={deleteAttachment}
                   compact
                 />
-                {canEditPpc && <div className="flex justify-end"><SaveActionButton onClick={() => saveFields('ppc', { PriorityCategory: issue.PriorityCategory, ExpectedTargetDate: dateValue(issue.ExpectedTargetDate), SubmissionStatus: issue.SubmissionStatus }, 'PPC review saved.', ['PriorityCategory', 'ExpectedTargetDate', 'SubmissionStatus'])} disabled={Boolean(saving)} feedback={saveFeedback.ppc || 'idle'} label="Save PPC review" /></div>}
+                {canEditPpc && <div className="flex justify-end"><SaveActionButton onClick={savePpcReview} disabled={Boolean(saving)} feedback={saveFeedback.ppc || 'idle'} label="Save PPC review" /></div>}
               </section>
             )}
 
@@ -1424,28 +1640,54 @@ function EditIssueDetailsContent() {
 
             {activeTab === 'taskStatus' && (
               <section className="space-y-2.5">
-                <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-600"><CheckCircle2 className="size-3.5" /></span><div><h2 className="text-xs font-bold">Task Completion Status</h2><p className="text-[10px] text-muted-foreground">PPC status closes first, then assigned handlers update their status and verification files.</p></div></div>
-                {!canEditPpcTaskStatus && !isAdmin && <p className="flex items-center gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3 shrink-0" />{taskStatusLockReason}</p>}
-                <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">
-                  <Field label="Task Completion Status by PPC">
+                <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-600"><CheckCircle2 className="size-3.5" /></span><div><h2 className="text-xs font-bold">Task Completion Status</h2><p className="text-[10px] text-muted-foreground">Handlers close after PPC submission, then PPC closes, and finally Raised By closes the task.</p></div></div>
+                {!canEditPpcTaskStatus && !canEditRaisedByStatus && !isAdmin && taskStatusLockReason && <p className="flex items-center gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3 shrink-0" />{taskStatusLockReason}</p>}
+                <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2">
+                  <Field label="Task Completion Status by PPC" hint={!canEditPpcTaskStatus && !isClosed && !isPpcClosed ? 'Unlocks once all assigned handlers close.' : undefined}>
                     {canEditPpcTaskStatus
                       ? <Combobox className="h-7 text-[11px]" options={dropdowns.TaskCompletionStatusByPPC || handleLabels} value={issue.TaskCompletionStatusByPPC || ''} disabled={Boolean(saving)} onChange={(value) => { updateIssue('TaskCompletionStatusByPPC', value); if (value) saveFields('taskStatus', { TaskCompletionStatusByPPC: value }, 'PPC task status saved.'); }} />
                       : <ReadValue value={issue.TaskCompletionStatusByPPC} />}
                   </Field>
+                  <Field label="Raised By Status" hint={!canEditRaisedByStatus && !isClosed && !isRaisedByClosed ? 'Unlocks after PPC closes PPC Task Status.' : undefined}>
+                    {canEditRaisedByStatus
+                      ? <Combobox className="h-7 text-[11px]" options={dropdowns.TaskCompletionStatusByPPC || handleLabels} value={issue.TaskCompletionStatusByRaisedBy || ''} disabled={Boolean(saving)} onChange={(value) => { updateIssue('TaskCompletionStatusByRaisedBy', value); if (value) saveFields('raisedByStatus', { TaskCompletionStatusByRaisedBy: value, RaisedByStatusEmpId: currentEmpId, RaisedByStatusName: headName(currentEmpId) }, 'Raised by task status saved.'); }} />
+                      : <ReadValue value={issue.TaskCompletionStatusByRaisedBy} />}
+                  </Field>
                 </div>
                 <div className="space-y-2 border-t border-border/70 pt-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-[11px] font-bold">Handler completion status</h3>
+                    <h3 className="text-[11px] font-bold">
+                      Handler completion status {sequenceMode === 'Sequence' ? '(Sequence)' : '(Individual)'}
+                    </h3>
                     {!isHandlerUnlocked && !isAdmin && (
                       <span className="text-[10px] text-amber-700 dark:text-amber-300">
-                        Unlocks once PPC closes Task Completion Status
+                        Unlocks once PPC submits the issue
                       </span>
                     )}
                   </div>
-                  {assignedHeadIds.length ? <div className="grid grid-cols-1 gap-1.5 @lg:grid-cols-2 @4xl:grid-cols-3">{assignedHeadIds.map((employeeId) => {
+                  {assignedHeadIds.length ? <div className="grid grid-cols-1 gap-1.5 @lg:grid-cols-2 @4xl:grid-cols-3">{assignedHeadIds.map((employeeId, idx) => {
                     const handler = handlers.find((item) => String(item.HandlerEmpId || '').toUpperCase() === employeeId.toUpperCase()) || { HandlerEmpId: employeeId, HandlerName: headName(employeeId), Status: 'Open' };
-                    const canUpdate = isAdmin || (isHandlerUnlocked && !isClosed && !isUserTaskClosed && String(employeeId).toUpperCase() === currentEmpId.toUpperCase());
-                    return <div key={employeeId} className="rounded-md border border-border/70 bg-background/60 p-2"><div className="mb-1.5 flex items-center justify-between gap-1.5"><span className="min-w-0 truncate text-[11px] font-semibold">{headName(employeeId)}</span><span className="rounded-full bg-muted px-1.5 py-0.2 text-[9px]">{handler.Status || 'Open'}</span></div>{canUpdate ? <Combobox className="h-7 text-[11px]" options={handleLabels} value={handler.Status || 'Open'} onChange={(status) => saveHandlerStatus(handler, status)} placeholder="Update status" /> : <p className="text-[10px] text-muted-foreground">{employeeId}</p>}</div>;
+                    const isSelf = String(employeeId).toUpperCase() === currentEmpId.toUpperCase();
+                    const isClosedSelf = String(handler.Status || '').trim().toLowerCase() === 'closed';
+                    const isTurn = sequenceMode !== 'Sequence' || (activeSequenceEmpId && activeSequenceEmpId.toUpperCase() === employeeId.toUpperCase());
+                    const canUpdate = isAdmin || (isHandlerUnlocked && !isClosed && isSelf && !isClosedSelf && isTurn);
+                    return (
+                      <div key={employeeId} className="rounded-md border border-border/70 bg-background/60 p-2">
+                        <div className="mb-1.5 flex items-center justify-between gap-1.5">
+                          <span className="min-w-0 truncate text-[11px] font-semibold">
+                            {sequenceMode === 'Sequence' ? `${idx + 1}. ` : ''}{headName(employeeId)}
+                          </span>
+                          <span className="rounded-full bg-muted px-1.5 py-0.2 text-[9px]">{handler.Status || 'Open'}</span>
+                        </div>
+                        {canUpdate ? (
+                          <Combobox className="h-7 text-[11px]" options={handleLabels} value={handler.Status || 'Open'} onChange={(status) => saveHandlerStatus(handler, status)} placeholder="Update status" />
+                        ) : (
+                          <p className="text-[10px] text-muted-foreground">
+                            {isSelf && isClosedSelf ? 'Closed' : isSelf && sequenceMode === 'Sequence' && isHandlerUnlocked && !isTurn ? 'Waiting in sequence' : employeeId}
+                          </p>
+                        )}
+                      </div>
+                    );
                   })}</div> : <p className="text-[11px] text-muted-foreground">No handlers are assigned.</p>}
                   <SectionAttachmentBox
                     title="Verification Attachments (Optional)"

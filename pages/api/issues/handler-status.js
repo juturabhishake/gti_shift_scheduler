@@ -40,7 +40,64 @@ export default async function handler(req, res) {
   }
 
   if (req.method === 'POST') {
-    const { issueId, issueNumber, handlerEmpId, handlerName, status, userTag = '' } = req.body;
+    const {
+      issueId,
+      issueNumber,
+      handlerEmpId,
+      handlerName,
+      status,
+      handlerOrder = null,
+      orders = null,
+      userTag = '',
+    } = req.body;
+
+    if (Array.isArray(orders)) {
+      if (!issueNumber && !issueId) {
+        return res.status(400).json({ error: 'IssueNumber or issueId is required to sync order' });
+      }
+      try {
+        const cleanId = issueId ? parseInt(issueId, 10) : 'NULL';
+        const cleanIssue = String(issueNumber || '').replace(/'/g, "''");
+        for (let idx = 0; idx < orders.length; idx += 1) {
+          const item = orders[idx];
+          const empId = String(item?.handlerEmpId || '').trim().replace(/'/g, "''");
+          if (!empId) continue;
+          const empName = String(item?.handlerName || empId).trim().replace(/'/g, "''");
+          const orderNum = Number.isFinite(Number(item?.order)) ? parseInt(item.order, 10) : idx + 1;
+          await prisma.$executeRawUnsafe(`
+            IF EXISTS (
+              SELECT 1 FROM dbo.tbl_IssueHandlerStatus
+              WHERE ((${cleanId} IS NOT NULL AND MajorIssues_id = ${cleanId})
+                     OR (${cleanId} IS NULL AND IssueNumber = N'${cleanIssue}'))
+                AND UPPER(LTRIM(RTRIM(HandlerEmpId))) = UPPER(LTRIM(RTRIM(N'${empId}')))
+            )
+            BEGIN
+              UPDATE dbo.tbl_IssueHandlerStatus
+              SET HandlerOrder = ${orderNum},
+                  HandlerName = N'${empName}',
+                  MajorIssues_id = ISNULL(${cleanId}, MajorIssues_id),
+                  UpdatedAt = GETDATE()
+              WHERE ((${cleanId} IS NOT NULL AND MajorIssues_id = ${cleanId})
+                     OR (${cleanId} IS NULL AND IssueNumber = N'${cleanIssue}'))
+                AND UPPER(LTRIM(RTRIM(HandlerEmpId))) = UPPER(LTRIM(RTRIM(N'${empId}')));
+            END
+            ELSE
+            BEGIN
+              INSERT INTO dbo.tbl_IssueHandlerStatus (MajorIssues_id, IssueNumber, HandlerEmpId, HandlerName, Status, HandlerOrder, CreatedAt, UpdatedAt)
+              VALUES (${cleanId}, N'${cleanIssue}', N'${empId}', N'${empName}', N'Open', ${orderNum}, GETDATE(), GETDATE());
+            END
+          `);
+        }
+        const data = await prisma.$queryRawUnsafe(
+          `EXEC sp_GetIssueHandlerStatus @MajorIssues_id = ${cleanId}, @IssueNumber = ${cleanIssue ? `N'${cleanIssue}'` : 'NULL'}`
+        );
+        return res.status(200).json({ success: true, data: Array.isArray(data) ? data : [] });
+      } catch (err) {
+        console.error('Failed to sync handler order:', err);
+        return res.status(500).json({ error: 'Failed to sync handler order', details: err.message });
+      }
+    }
+
     if (!issueNumber || !handlerEmpId || !handlerName) {
       return res.status(400).json({ error: 'Missing required parameters' });
     }
@@ -50,6 +107,9 @@ export default async function handler(req, res) {
       const cleanEmpId = String(handlerEmpId).replace(/'/g, "''");
       const cleanName = String(handlerName).replace(/'/g, "''");
       const cleanStatus = String(status || 'Open').replace(/'/g, "''");
+      const cleanOrder = handlerOrder !== null && handlerOrder !== undefined && Number.isFinite(Number(handlerOrder))
+        ? parseInt(handlerOrder, 10)
+        : 'NULL';
       const cleanUser = String(userTag).replace(/'/g, "''");
 
       const existing = await prisma.$queryRawUnsafe(`
@@ -61,7 +121,7 @@ export default async function handler(req, res) {
       const oldStatus = existing && existing[0] && existing[0].Status ? existing[0].Status : 'None';
 
       const data = await prisma.$queryRawUnsafe(
-        `EXEC sp_SaveIssueHandlerStatus @MajorIssues_id = ${cleanId}, @IssueNumber = N'${cleanIssue}', @HandlerEmpId = N'${cleanEmpId}', @HandlerName = N'${cleanName}', @Status = N'${cleanStatus}', @UserTag = N'${cleanUser}'`
+        `EXEC sp_SaveIssueHandlerStatus @MajorIssues_id = ${cleanId}, @IssueNumber = N'${cleanIssue}', @HandlerEmpId = N'${cleanEmpId}', @HandlerName = N'${cleanName}', @Status = N'${cleanStatus}', @UserTag = N'${cleanUser}', @HandlerOrder = ${cleanOrder}`
       );
 
       if (oldStatus !== cleanStatus) {

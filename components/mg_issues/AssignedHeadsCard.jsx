@@ -1,7 +1,18 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Check, Loader2, Lock, Plus, Search, Users, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  GripVertical,
+  Loader2,
+  Lock,
+  Plus,
+  Search,
+  Users,
+  X,
+} from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
 const AVATAR_TONES = [
@@ -33,12 +44,18 @@ export default function AssignedHeadsCard({
   raisedPersonId = '',
   canAdd = false,
   canRemove = false,
+  canReorder = false,
+  sequenceMode = 'Individual',
+  activeSequenceEmpId = '',
   saving = false,
   onToggle,
   onRemove,
+  onReorder,
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [dragIndex, setDragIndex] = useState(null);
+  const [dragOverIndex, setDragOverIndex] = useState(null);
 
   const assignedSet = useMemo(
     () => new Set(assignedIds.map((id) => String(id).trim().toUpperCase())),
@@ -51,6 +68,9 @@ export default function AssignedHeadsCard({
   );
 
   const raisedKey = String(raisedPersonId || '').trim().toUpperCase();
+  const isSequence = String(sequenceMode || '').trim().toLowerCase() === 'sequence';
+  const allowReorder = Boolean(canReorder && isSequence);
+  const activeSeqKey = String(activeSequenceEmpId || '').trim().toUpperCase();
 
   const selectableUsers = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -76,23 +96,48 @@ export default function AssignedHeadsCard({
         const statusClass = STATUS_BADGE[String(status).trim().toLowerCase()] || STATUS_BADGE.open;
         return {
           empId,
+          key,
           name,
           dept,
           status,
           statusClass,
+          isActiveTurn: Boolean(isSequence && activeSeqKey && key === activeSeqKey),
           initials: initialsFor(name),
           tone: AVATAR_TONES[index % AVATAR_TONES.length],
         };
       }),
-    [allUsers, assignedIds, handlers]
+    [allUsers, assignedIds, handlers, isSequence, activeSeqKey]
   );
 
+  function moveItem(fromIndex, toIndex) {
+    if (
+      !allowReorder ||
+      !onReorder ||
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= assignedIds.length ||
+      toIndex >= assignedIds.length
+    ) {
+      return;
+    }
+    const next = [...assignedIds];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
+    onReorder(next);
+  }
+
   return (
-    <div className="rounded-xl border border-border/80 bg-background/70 p-2.5">
-      <div className="mb-2 flex items-center justify-between gap-2">
+    <div className="rounded-lg border border-border/80 bg-background/70 p-2">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
           <Users className="size-3.5 text-primary" />
           <span>Assigned To (Multiple)</span>
+          {isSequence && (
+            <span className="rounded-full border border-primary/25 bg-primary/10 px-1.5 py-0 text-[9px] font-semibold text-primary">
+              Sequence
+            </span>
+          )}
         </div>
         {canAdd && (
           <Popover
@@ -106,7 +151,7 @@ export default function AssignedHeadsCard({
               <button
                 type="button"
                 disabled={saving}
-                className="inline-flex h-7 items-center gap-1 rounded-lg border border-primary/30 bg-primary/5 px-2.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-2 text-[10px] font-semibold text-primary transition-colors hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {saving ? <Loader2 className="size-3 animate-spin" /> : <Plus className="size-3" />}
                 <span>Add Assignee</span>
@@ -135,7 +180,7 @@ export default function AssignedHeadsCard({
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Search user to assign..."
-                  className="h-8 w-full rounded-md border border-border bg-background pl-8 pr-2.5 text-xs text-foreground outline-none focus:border-primary"
+                  className="h-7 w-full rounded-md border border-border bg-background pl-8 pr-2.5 text-xs text-foreground outline-none focus:border-primary"
                 />
               </div>
               <div className="max-h-52 space-y-0.5 overflow-y-auto">
@@ -150,7 +195,7 @@ export default function AssignedHeadsCard({
                         type="button"
                         disabled={isLocked}
                         onClick={() => onToggle?.(user, !isSelected)}
-                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-xs transition-colors ${
                           isSelected
                             ? 'bg-primary/10 font-semibold text-primary'
                             : 'text-foreground hover:bg-accent'
@@ -194,32 +239,101 @@ export default function AssignedHeadsCard({
 
       {rows.length > 0 ? (
         <ul className="divide-y divide-border/50">
-          {rows.map((row) => (
-            <li key={row.empId} className="flex items-center justify-between gap-2 py-2 first:pt-1 last:pb-0">
-              <div className="flex min-w-0 items-center gap-2">
-                <span className={`flex size-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${row.tone}`}>
+          {rows.map((row, index) => (
+            <li
+              key={row.empId}
+              draggable={allowReorder && rows.length > 1 && !saving}
+              onDragStart={(event) => {
+                if (!allowReorder) return;
+                setDragIndex(index);
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', String(index));
+              }}
+              onDragOver={(event) => {
+                if (!allowReorder || dragIndex === null) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+                if (dragOverIndex !== index) setDragOverIndex(index);
+              }}
+              onDragLeave={() => {
+                if (dragOverIndex === index) setDragOverIndex(null);
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                const from = dragIndex !== null ? dragIndex : Number(event.dataTransfer.getData('text/plain'));
+                setDragIndex(null);
+                setDragOverIndex(null);
+                if (!Number.isNaN(from)) moveItem(from, index);
+              }}
+              onDragEnd={() => {
+                setDragIndex(null);
+                setDragOverIndex(null);
+              }}
+              className={`flex items-center justify-between gap-1.5 rounded px-1 py-1.5 transition-colors first:pt-1 last:pb-0 ${
+                dragOverIndex === index ? 'bg-primary/10 ring-1 ring-primary/40' : ''
+              } ${dragIndex === index ? 'opacity-50' : ''}`}
+            >
+              <div className="flex min-w-0 items-center gap-1.5">
+                {allowReorder && rows.length > 1 && (
+                  <span title="Drag to reorder" className="cursor-grab text-muted-foreground hover:text-foreground active:cursor-grabbing">
+                    <GripVertical className="size-3.5 shrink-0" />
+                  </span>
+                )}
+                {isSequence && (
+                  <span className="flex size-4 shrink-0 items-center justify-center rounded bg-muted text-[9px] font-bold text-foreground tabular-nums">
+                    {index + 1}
+                  </span>
+                )}
+                <span className={`flex size-6 shrink-0 items-center justify-center rounded-full text-[9.5px] font-bold ${row.tone}`}>
                   {row.initials}
                 </span>
-                <p className="min-w-0 truncate text-xs font-semibold text-foreground">
+                <p className="min-w-0 truncate text-[11px] font-semibold text-foreground">
                   {row.name}
                   {row.dept ? (
                     <span className="ml-1 font-normal text-muted-foreground">({row.dept})</span>
                   ) : null}
                 </p>
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${row.statusClass}`}>
+              <div className="flex shrink-0 items-center gap-1">
+                {row.isActiveTurn && (
+                  <span className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0 text-[9px] font-semibold text-primary">
+                    Active
+                  </span>
+                )}
+                <span className={`rounded-full border px-1.5 py-0.2 text-[9.5px] font-semibold ${row.statusClass}`}>
                   {row.status}
                 </span>
+                {allowReorder && rows.length > 1 && (
+                  <div className="flex items-center">
+                    <button
+                      type="button"
+                      onClick={() => moveItem(index, index - 1)}
+                      disabled={saving || index === 0}
+                      aria-label={`Move ${row.name} up`}
+                      className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                    >
+                      <ArrowUp className="size-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => moveItem(index, index + 1)}
+                      disabled={saving || index === rows.length - 1}
+                      aria-label={`Move ${row.name} down`}
+                      className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                    >
+                      <ArrowDown className="size-3" />
+                    </button>
+                  </div>
+                )}
                 {canRemove && (
                   <button
                     type="button"
                     onClick={() => onRemove?.(row.empId)}
                     disabled={saving}
                     aria-label={`Remove ${row.name}`}
-                    className="rounded p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
+                    className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
                   >
-                    <X className="size-3.5" />
+                    <X className="size-3" />
                   </button>
                 )}
               </div>
@@ -227,7 +341,7 @@ export default function AssignedHeadsCard({
           ))}
         </ul>
       ) : (
-        <p className="py-3 text-center text-[11px] text-muted-foreground">No assignees added yet.</p>
+        <p className="py-2 text-center text-[11px] text-muted-foreground">No assignees added yet.</p>
       )}
     </div>
   );
