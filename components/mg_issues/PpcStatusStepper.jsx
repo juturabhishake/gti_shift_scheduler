@@ -49,16 +49,17 @@ export default function PpcStatusStepper({ row }) {
   useEffect(() => () => clearTimeout(closeTimer.current), []);
 
   const stages = useMemo(() => {
+    const isDoneKey = (val) => ['CLOSED', 'TERMINATED', 'TERMINATE'].includes(String(val || '').trim().toUpperCase());
     const handlers = Array.isArray(row?.HandlerStatuses) ? row.HandlerStatuses : [];
     const closedHandlers = handlers.filter(
-      (h) => String(h.Status || '').trim().toUpperCase() === 'CLOSED'
+      (h) => isDoneKey(h.Status)
     ).length;
     const allHandlersClosed = handlers.length > 0 && closedHandlers === handlers.length;
     const anyHandlerActive = handlers.some((h) =>
-      ['CLOSED', 'IN PROGRESS'].includes(String(h.Status || '').trim().toUpperCase())
+      ['CLOSED', 'TERMINATED', 'TERMINATE', 'IN PROGRESS'].includes(String(h.Status || '').trim().toUpperCase())
     );
     const anyHandlerTerminated = handlers.some(
-      (h) => String(h.Status || '').trim().toUpperCase() === 'TERMINATED'
+      (h) => String(h.Status || '').trim().toUpperCase().includes('TERMINAT')
     );
 
     const submission = String(row?.SubmissionStatus || '').trim();
@@ -112,17 +113,15 @@ export default function PpcStatusStepper({ row }) {
       id: 'handlerStatus',
       title: '3. Handler Status',
       status: handlers.length
-        ? allHandlersClosed
-          ? `Closed (${closedHandlers}/${handlers.length})`
-          : `${closedHandlers}/${handlers.length} Closed`
+        ? `${closedHandlers}/${handlers.length} Completed`
         : submissionKey === 'SUBMITTED'
           ? 'Pending'
           : 'Unassigned',
       state:
-        allHandlersClosed
-          ? 'complete'
-          : anyHandlerTerminated
-            ? 'rejected'
+        anyHandlerTerminated
+          ? 'rejected'
+          : allHandlersClosed
+            ? 'complete'
             : submissionKey === 'SUBMITTED' || anyHandlerActive
               ? 'progress'
               : 'pending',
@@ -142,7 +141,7 @@ export default function PpcStatusStepper({ row }) {
       state:
         ppcTaskKey === 'CLOSED'
           ? 'complete'
-          : ppcTaskKey === 'TERMINATED'
+          : isDoneKey(ppcTaskKey)
             ? 'rejected'
             : ppcTaskKey === 'IN PROGRESS' || allHandlersClosed
               ? 'progress'
@@ -158,9 +157,9 @@ export default function PpcStatusStepper({ row }) {
       state:
         raisedByTaskKey === 'CLOSED'
           ? 'complete'
-          : raisedByTaskKey === 'TERMINATED'
+          : isDoneKey(raisedByTaskKey)
             ? 'rejected'
-            : ppcTaskKey === 'CLOSED'
+            : isDoneKey(ppcTaskKey)
               ? 'open'
               : 'pending',
       updatedBy: row?.RaisedByStatusName || raisedBy,

@@ -232,12 +232,14 @@ function IssueDetailsContent() {
     if (logFilter === 'activity') return sortedLogs.filter((log) => !isCommentLog(log));
     return sortedLogs;
   }, [commentLogs, logFilter, sortedLogs]);
+  const isDoneStatus = (val) => ['closed', 'terminated', 'terminate'].includes(String(val || '').trim().toLowerCase());
   const ppcSubmission = String(record?.SubmissionStatus || '').trim().toLowerCase();
   const ppcTaskStatus = String(record?.TaskCompletionStatusByPPC || '').trim().toLowerCase();
   const raisedByTaskStatus = String(record?.TaskCompletionStatusByRaisedBy || '').trim().toLowerCase();
-  const allHandlersClosed = assignments.length > 0 && assignments.every((handler) => String(handler.status).trim().toLowerCase() === 'closed');
+  const allHandlersClosed = assignments.length > 0 && assignments.every((handler) => isDoneStatus(handler.status));
+  const anyHandlerTerminated = assignments.some((handler) => String(handler.status || '').trim().toLowerCase().includes('terminat'));
   const isTerminalAtPpc = ['solved', 'terminated', 'rejected'].includes(ppcSubmission);
-  const issueIsClosed = ['solved', 'terminated'].includes(ppcSubmission) || (allHandlersClosed && ppcTaskStatus === 'closed' && raisedByTaskStatus === 'closed');
+  const issueIsClosed = ['solved', 'terminated'].includes(ppcSubmission) || (allHandlersClosed && isDoneStatus(ppcTaskStatus) && isDoneStatus(raisedByTaskStatus));
   const progressSteps = isTerminalAtPpc
     ? [
         { label: 'Issue Raised', state: 'complete', detail: formatDate(record?.DateRaised) },
@@ -256,17 +258,17 @@ function IssueDetailsContent() {
         },
         {
           label: 'Handler Status',
-          state: allHandlersClosed ? 'complete' : ppcSubmission === 'submitted' ? 'active' : 'pending',
-          detail: `${assignments.filter((handler) => String(handler.status).toLowerCase() === 'closed').length}/${assignments.length} closed`,
+          state: allHandlersClosed ? (anyHandlerTerminated ? 'rejected' : 'complete') : anyHandlerTerminated ? 'rejected' : ppcSubmission === 'submitted' ? 'active' : 'pending',
+          detail: `${assignments.filter((handler) => isDoneStatus(handler.status)).length}/${assignments.length} closed`,
         },
         {
           label: 'PPC Status',
-          state: ppcTaskStatus === 'closed' ? 'complete' : ppcTaskStatus === 'terminated' ? 'rejected' : allHandlersClosed ? 'active' : 'pending',
+          state: ppcTaskStatus === 'closed' ? 'complete' : isDoneStatus(ppcTaskStatus) ? 'rejected' : allHandlersClosed ? 'active' : 'pending',
           detail: record?.TaskCompletionStatusByPPC || 'Pending',
         },
         {
           label: 'Raised By Status',
-          state: raisedByTaskStatus === 'closed' ? 'complete' : raisedByTaskStatus === 'terminated' ? 'rejected' : ppcTaskStatus === 'closed' ? 'active' : 'pending',
+          state: raisedByTaskStatus === 'closed' ? 'complete' : isDoneStatus(raisedByTaskStatus) ? 'rejected' : isDoneStatus(ppcTaskStatus) ? 'active' : 'pending',
           detail: record?.TaskCompletionStatusByRaisedBy || 'Pending',
         },
       ];

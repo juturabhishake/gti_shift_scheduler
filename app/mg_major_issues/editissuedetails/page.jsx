@@ -39,6 +39,13 @@ import Combobox from '@/components/mg_issues/Combobox';
 import SectionAttachmentBox from '@/components/mg_issues/SectionAttachmentBox';
 import AssignedHeadsCard from '@/components/mg_issues/AssignedHeadsCard';
 import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
   getAttachmentStage,
   isImageAttachment,
   sortAttachmentsByStage,
@@ -152,6 +159,46 @@ function SaveActionButton({ feedback = 'idle', label, compact = false, className
       <Icon className={`size-3 ${feedback === 'loading' ? 'animate-spin' : ''} ${feedback === 'success' ? 'animate-pulse' : ''}`} />
       {stateLabel}
     </button>
+  );
+}
+
+function isDoneTaskStatus(value) {
+  const key = String(value || '').trim().toLowerCase();
+  return key === 'closed' || key === 'terminated' || key === 'terminate';
+}
+
+function StatusSelectWithSave({
+  options,
+  value,
+  onChange,
+  onSave,
+  disabled = false,
+  saveDisabled = false,
+  feedback = 'idle',
+  placeholder = 'Select status',
+  compact = false,
+}) {
+  return (
+    <div className="flex items-center gap-1.5">
+      <div className="min-w-0 flex-1">
+        <Combobox
+          className="h-7 text-[11px]"
+          options={options}
+          value={value}
+          disabled={disabled}
+          onChange={onChange}
+          placeholder={placeholder}
+        />
+      </div>
+      <SaveActionButton
+        onClick={onSave}
+        disabled={disabled || saveDisabled}
+        feedback={feedback}
+        label="Save"
+        compact={compact}
+        className="shrink-0"
+      />
+    </div>
   );
 }
 
@@ -409,6 +456,10 @@ function EditIssueDetailsContent() {
   const [commentLogId, setCommentLogId] = useState(null);
   const [postingComment, setPostingComment] = useState(false);
   const [logFilter, setLogFilter] = useState('comments');
+  const [ppcTaskStatusDraft, setPpcTaskStatusDraft] = useState('');
+  const [raisedByStatusDraft, setRaisedByStatusDraft] = useState('');
+  const [handlerStatusDrafts, setHandlerStatusDrafts] = useState({});
+  const [confirmTaskStatus, setConfirmTaskStatus] = useState(null);
   const layoutRef = useRef(null);
   const commentFileRef = useRef(null);
   const attachmentFileRef = useRef(null);
@@ -473,6 +524,14 @@ function EditIssueDetailsContent() {
         normalized.TaskCompletionPeriod = periodBetween(normalized.ExpectedTargetDate, normalized.ActualTaskCompletionDate);
         setIssue(normalized);
         setOriginalHeadIds(String(normalized.ResponsibleSectionHeadId || '').split(',').map((value) => value.trim()).filter(Boolean));
+        setPpcTaskStatusDraft(normalized.TaskCompletionStatusByPPC || '');
+        setRaisedByStatusDraft(normalized.TaskCompletionStatusByRaisedBy || '');
+        const initialHandlerDrafts = {};
+        (Array.isArray(handlerData) ? handlerData : []).forEach((item) => {
+          const empKey = String(item.HandlerEmpId || '').trim().toUpperCase();
+          if (empKey) initialHandlerDrafts[empKey] = item.Status || 'Open';
+        });
+        setHandlerStatusDrafts(initialHandlerDrafts);
         setAttachments(Array.isArray(attachmentData) ? attachmentData : []);
         setLogs(Array.isArray(logData) ? logData : []);
         setHandlers(Array.isArray(handlerData) ? handlerData : []);
@@ -520,11 +579,11 @@ function EditIssueDetailsContent() {
   const submissionKey = String(issue?.SubmissionStatus || '').trim().toLowerCase();
   const isPpcSubmitted = Boolean(issueDetailsComplete && submissionKey === 'submitted');
   const isTerminalSubmission = Boolean(submissionKey === 'solved' || submissionKey === 'terminated');
-  const isPpcClosed = String(issue?.TaskCompletionStatusByPPC || '').trim().toLowerCase() === 'closed';
-  const isRaisedByClosed = String(issue?.TaskCompletionStatusByRaisedBy || '').trim().toLowerCase() === 'closed';
+  const isPpcClosed = isDoneTaskStatus(issue?.TaskCompletionStatusByPPC);
+  const isRaisedByClosed = isDoneTaskStatus(issue?.TaskCompletionStatusByRaisedBy);
   const allHandlersClosed = assignedHeadIds.length > 0 && assignedHeadIds.every((employeeId) => {
     const status = handlers.find((handler) => String(handler.HandlerEmpId || '').toUpperCase() === employeeId.toUpperCase())?.Status;
-    return String(status || '').toLowerCase() === 'closed';
+    return isDoneTaskStatus(status);
   });
   const isClosed = Boolean(isTerminalSubmission || (isPpcClosed && allHandlersClosed && isRaisedByClosed));
   const sequenceMode = String(issue?.HandlerSequenceMode || 'Individual').trim().toLowerCase() === 'sequence' ? 'Sequence' : 'Individual';
@@ -532,14 +591,14 @@ function EditIssueDetailsContent() {
     if (sequenceMode !== 'Sequence' || !isPpcSubmitted) return '';
     return assignedHeadIds.find((employeeId) => {
       const status = handlers.find((handler) => String(handler.HandlerEmpId || '').toUpperCase() === employeeId.toUpperCase())?.Status;
-      return String(status || '').trim().toLowerCase() !== 'closed';
+      return !isDoneTaskStatus(status);
     }) || '';
   }, [sequenceMode, isPpcSubmitted, assignedHeadIds, handlers]);
   const myHandlerRecord = handlers.find(
     (handler) => String(handler.HandlerEmpId || '').trim().toUpperCase() === currentEmpId.toUpperCase()
   );
   const isMyHandlerClosed = Boolean(
-    isAssignedHead && String(myHandlerRecord?.Status || '').trim().toLowerCase() === 'closed'
+    isAssignedHead && isDoneTaskStatus(myHandlerRecord?.Status)
   );
   const isHandlerTurn = Boolean(
     isAssignedHead && (
@@ -558,13 +617,13 @@ function EditIssueDetailsContent() {
     )
   );
   const userClosedLockReason = isMyHandlerClosed
-    ? 'You have closed your task status. Editing is locked.'
+    ? 'You have closed or terminated your task status. Editing is locked.'
     : isWaitingSequenceTurn
       ? 'Waiting for previous handler in sequence to close.'
       : isPpcClosed && isPPC
-        ? 'You have closed PPC task status. Editing is locked.'
+        ? 'You have closed or terminated PPC task status. Editing is locked.'
         : isRaisedByClosed && isRaisedPerson
-          ? 'You have closed the issue. Editing is locked.'
+          ? 'You have closed or terminated the issue. Editing is locked.'
           : 'Issue is closed. Changes are locked.';
   const canEditDetails = Boolean(
     isAdmin || (
@@ -1060,13 +1119,18 @@ function EditIssueDetailsContent() {
   }
 
   async function saveHandlerStatus(handler, status) {
-    if (!isAdmin && (!isHandlerUnlocked || isClosed || isMyHandlerClosed || !isHandlerTurn || String(handler.HandlerEmpId).toUpperCase() !== currentEmpId.toUpperCase())) {
+    if (saving) return false;
+    const empKey = String(handler?.HandlerEmpId || '').trim().toUpperCase();
+    if (!isAdmin && (!isHandlerUnlocked || isClosed || isMyHandlerClosed || !isHandlerTurn || empKey !== currentEmpId.toUpperCase())) {
       toast.error(isMyHandlerClosed || isWaitingSequenceTurn ? userClosedLockReason : 'Only the active assigned section head (after PPC submission) can update this status.');
-      return;
+      return false;
     }
     const handlerIndex = assignedHeadIds.findIndex(
-      (idVal) => idVal.toUpperCase() === String(handler.HandlerEmpId || '').trim().toUpperCase()
+      (idVal) => idVal.toUpperCase() === empKey
     );
+    const feedbackKey = `handlerStatus:${empKey}`;
+    setSaving(feedbackKey);
+    setSaveFeedbackFor(feedbackKey, 'loading');
     try {
       const response = await fetch('/api/issues/handler-status', {
         method: 'POST',
@@ -1083,11 +1147,117 @@ function EditIssueDetailsContent() {
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'Unable to update handler status.');
+      setHandlerStatusDrafts((current) => ({ ...current, [empKey]: status }));
+      setSaveFeedbackFor(feedbackKey, 'success');
       await refreshHistory();
       toast.success('Handler status updated.');
+      return true;
     } catch (statusError) {
+      setSaveFeedbackFor(feedbackKey, 'error');
       toast.error(statusError.message || 'Unable to update handler status.');
+      return false;
+    } finally {
+      setSaving('');
     }
+  }
+
+  async function executeSavePpcTaskStatus(value) {
+    const ok = await saveFields('taskStatus', { TaskCompletionStatusByPPC: value }, 'PPC task status saved.');
+    if (ok) setPpcTaskStatusDraft(value);
+    return ok;
+  }
+
+  async function executeSaveRaisedByStatus(value) {
+    const ok = await saveFields(
+      'raisedByStatus',
+      {
+        TaskCompletionStatusByRaisedBy: value,
+        RaisedByStatusEmpId: currentEmpId,
+        RaisedByStatusName: headName(currentEmpId),
+      },
+      'Raised by task status saved.'
+    );
+    if (ok) setRaisedByStatusDraft(value);
+    return ok;
+  }
+
+  function requestSavePpcTaskStatus() {
+    if (!canEditPpcTaskStatus) {
+      toast.error(taskStatusLockReason || 'You do not have permission to update PPC status.');
+      return;
+    }
+    const nextValue = String(ppcTaskStatusDraft || '').trim();
+    if (!nextValue) {
+      toast.error('Please select a PPC task status.');
+      return;
+    }
+    if (isDoneTaskStatus(nextValue)) {
+      setConfirmTaskStatus({
+        kind: 'ppc',
+        value: nextValue,
+        title: `Confirm ${nextValue} — PPC Task Status`,
+        description: `Are you sure you want to set PPC Task Status to "${nextValue}"? Once saved, PPC editing access will be disabled.`,
+      });
+      return;
+    }
+    executeSavePpcTaskStatus(nextValue);
+  }
+
+  function requestSaveRaisedByStatus() {
+    if (!canEditRaisedByStatus) {
+      toast.error(taskStatusLockReason || 'You do not have permission to update Raised By status.');
+      return;
+    }
+    const nextValue = String(raisedByStatusDraft || '').trim();
+    if (!nextValue) {
+      toast.error('Please select a Raised By status.');
+      return;
+    }
+    if (isDoneTaskStatus(nextValue)) {
+      setConfirmTaskStatus({
+        kind: 'raisedBy',
+        value: nextValue,
+        title: `Confirm ${nextValue} — Raised By Status`,
+        description: `Are you sure you want to set Raised By Status to "${nextValue}"? Once saved, task editing access will be disabled.`,
+      });
+      return;
+    }
+    executeSaveRaisedByStatus(nextValue);
+  }
+
+  function requestSaveHandlerStatus(handler) {
+    const empKey = String(handler?.HandlerEmpId || '').trim().toUpperCase();
+    const nextValue = String(handlerStatusDrafts[empKey] ?? handler?.Status ?? 'Open').trim();
+    if (!nextValue) {
+      toast.error('Please select a handler status.');
+      return;
+    }
+    if (isDoneTaskStatus(nextValue)) {
+      const targetName = handler?.HandlerName || headName(handler?.HandlerEmpId);
+      setConfirmTaskStatus({
+        kind: 'handler',
+        value: nextValue,
+        handler,
+        title: `Confirm ${nextValue} — Handler Status`,
+        description: `Are you sure you want to set ${targetName}'s status to "${nextValue}"? Once saved, handler editing access will be disabled.`,
+      });
+      return;
+    }
+    saveHandlerStatus(handler, nextValue);
+  }
+
+  async function handleConfirmTaskStatusSave() {
+    if (!confirmTaskStatus || saving) return;
+    const { kind, value, handler } = confirmTaskStatus;
+    let ok = false;
+    if (kind === 'ppc') {
+      ok = await executeSavePpcTaskStatus(value);
+    } else if (kind === 'raisedBy') {
+      ok = await executeSaveRaisedByStatus(value);
+    } else if (kind === 'handler' && handler) {
+      ok = await saveHandlerStatus(handler, value);
+    }
+    if (ok) setConfirmTaskStatus(null);
   }
 
   const handleLabels = ['Open', 'In Progress', 'Closed', 'Terminated'];
@@ -1190,26 +1360,31 @@ function EditIssueDetailsContent() {
             <p className="text-[10px] font-semibold text-foreground">Quick Task Status</p>
             <div className="grid grid-cols-1 gap-1.5 @xs:grid-cols-2">
               {isAssignedHead && (() => {
+                const empKey = currentEmpId.toUpperCase();
                 const myHandler = handlers.find(
-                  (item) => String(item.HandlerEmpId || '').trim().toUpperCase() === currentEmpId.toUpperCase()
+                  (item) => String(item.HandlerEmpId || '').trim().toUpperCase() === empKey
                 ) || {
                   HandlerEmpId: currentEmpId,
                   HandlerName: headName(currentEmpId),
                   Status: 'Open',
                 };
+                const myDraft = handlerStatusDrafts[empKey] ?? myHandler.Status ?? 'Open';
                 const canUpdateMyStatus = Boolean(isAdmin || (isHandlerUnlocked && !isClosed && !isMyHandlerClosed && isHandlerTurn));
                 return (
                   <Field
                     label="Your Task Status"
-                    hint={!canUpdateMyStatus && !isClosed ? (isMyHandlerClosed ? 'Locked after closing.' : isWaitingSequenceTurn ? 'Waiting for previous handler.' : 'Unlocks after PPC submits.') : undefined}
+                    hint={!canUpdateMyStatus && !isClosed ? (isMyHandlerClosed ? 'Locked after closing or terminating.' : isWaitingSequenceTurn ? 'Waiting for previous handler.' : 'Unlocks after PPC submits.') : undefined}
                   >
-                    <Combobox
-                      className="h-7 text-[11px]"
+                    <StatusSelectWithSave
                       options={handleLabels}
-                      value={myHandler.Status || 'Open'}
-                      disabled={!canUpdateMyStatus}
-                      onChange={(status) => saveHandlerStatus(myHandler, status)}
+                      value={myDraft}
+                      disabled={!canUpdateMyStatus || Boolean(saving)}
+                      saveDisabled={!myDraft}
+                      feedback={saveFeedback[`handlerStatus:${empKey}`] || 'idle'}
+                      onChange={(status) => setHandlerStatusDrafts((current) => ({ ...current, [empKey]: status }))}
+                      onSave={() => requestSaveHandlerStatus(myHandler)}
                       placeholder="Update your status"
+                      compact
                     />
                   </Field>
                 );
@@ -1217,48 +1392,36 @@ function EditIssueDetailsContent() {
               {(isPPC || isAdmin) && (
                 <Field
                   label="PPC Task Status"
-                  hint={!canEditPpcTaskStatus && !isClosed ? (isPpcClosed ? 'Locked after closing.' : !allHandlersClosed ? 'Unlocks after all handlers close.' : 'Submit PPC Review first.') : undefined}
+                  hint={!canEditPpcTaskStatus && !isClosed ? (isPpcClosed ? 'Locked after closing or terminating.' : !allHandlersClosed ? 'Unlocks after all handlers finish.' : 'Submit PPC Review first.') : undefined}
                 >
-                  <Combobox
-                    className="h-7 text-[11px]"
+                  <StatusSelectWithSave
                     options={dropdowns.TaskCompletionStatusByPPC || handleLabels}
-                    value={issue.TaskCompletionStatusByPPC || ''}
+                    value={ppcTaskStatusDraft}
                     disabled={!canEditPpcTaskStatus || Boolean(saving)}
-                    onChange={(value) => {
-                      updateIssue('TaskCompletionStatusByPPC', value);
-                      if (value) {
-                        saveFields('taskStatus', { TaskCompletionStatusByPPC: value }, 'PPC task status saved.');
-                      }
-                    }}
+                    saveDisabled={!ppcTaskStatusDraft}
+                    feedback={saveFeedback.taskStatus || 'idle'}
+                    onChange={(value) => setPpcTaskStatusDraft(value)}
+                    onSave={requestSavePpcTaskStatus}
                     placeholder="Select PPC status"
+                    compact
                   />
                 </Field>
               )}
               {(isRaisedPerson || isAdmin) && (
                 <Field
                   label="Raised By Status"
-                  hint={!canEditRaisedByStatus && !isClosed ? (isRaisedByClosed ? 'Issue closed.' : 'Unlocks after PPC closes status.') : undefined}
+                  hint={!canEditRaisedByStatus && !isClosed ? (isRaisedByClosed ? 'Issue closed.' : 'Unlocks after PPC finishes status.') : undefined}
                 >
-                  <Combobox
-                    className="h-7 text-[11px]"
+                  <StatusSelectWithSave
                     options={dropdowns.TaskCompletionStatusByPPC || handleLabels}
-                    value={issue.TaskCompletionStatusByRaisedBy || ''}
+                    value={raisedByStatusDraft}
                     disabled={!canEditRaisedByStatus || Boolean(saving)}
-                    onChange={(value) => {
-                      updateIssue('TaskCompletionStatusByRaisedBy', value);
-                      if (value) {
-                        saveFields(
-                          'raisedByStatus',
-                          {
-                            TaskCompletionStatusByRaisedBy: value,
-                            RaisedByStatusEmpId: currentEmpId,
-                            RaisedByStatusName: headName(currentEmpId),
-                          },
-                          'Raised by task status saved.'
-                        );
-                      }
-                    }}
+                    saveDisabled={!raisedByStatusDraft}
+                    feedback={saveFeedback.raisedByStatus || 'idle'}
+                    onChange={(value) => setRaisedByStatusDraft(value)}
+                    onSave={requestSaveRaisedByStatus}
                     placeholder="Select final status"
+                    compact
                   />
                 </Field>
               )}
@@ -1643,14 +1806,36 @@ function EditIssueDetailsContent() {
                 <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-600"><CheckCircle2 className="size-3.5" /></span><div><h2 className="text-xs font-bold">Task Completion Status</h2><p className="text-[10px] text-muted-foreground">Handlers close after PPC submission, then PPC closes, and finally Raised By closes the task.</p></div></div>
                 {!canEditPpcTaskStatus && !canEditRaisedByStatus && !isAdmin && taskStatusLockReason && <p className="flex items-center gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3 shrink-0" />{taskStatusLockReason}</p>}
                 <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2">
-                  <Field label="Task Completion Status by PPC" hint={!canEditPpcTaskStatus && !isClosed && !isPpcClosed ? 'Unlocks once all assigned handlers close.' : undefined}>
+                  <Field label="Task Completion Status by PPC" hint={!canEditPpcTaskStatus && !isClosed && !isPpcClosed ? 'Unlocks once all assigned handlers finish.' : undefined}>
                     {canEditPpcTaskStatus
-                      ? <Combobox className="h-7 text-[11px]" options={dropdowns.TaskCompletionStatusByPPC || handleLabels} value={issue.TaskCompletionStatusByPPC || ''} disabled={Boolean(saving)} onChange={(value) => { updateIssue('TaskCompletionStatusByPPC', value); if (value) saveFields('taskStatus', { TaskCompletionStatusByPPC: value }, 'PPC task status saved.'); }} />
+                      ? (
+                        <StatusSelectWithSave
+                          options={dropdowns.TaskCompletionStatusByPPC || handleLabels}
+                          value={ppcTaskStatusDraft}
+                          disabled={Boolean(saving)}
+                          saveDisabled={!ppcTaskStatusDraft}
+                          feedback={saveFeedback.taskStatus || 'idle'}
+                          onChange={(value) => setPpcTaskStatusDraft(value)}
+                          onSave={requestSavePpcTaskStatus}
+                          placeholder="Select PPC status"
+                        />
+                      )
                       : <ReadValue value={issue.TaskCompletionStatusByPPC} />}
                   </Field>
-                  <Field label="Raised By Status" hint={!canEditRaisedByStatus && !isClosed && !isRaisedByClosed ? 'Unlocks after PPC closes PPC Task Status.' : undefined}>
+                  <Field label="Raised By Status" hint={!canEditRaisedByStatus && !isClosed && !isRaisedByClosed ? 'Unlocks after PPC closes or terminates PPC Task Status.' : undefined}>
                     {canEditRaisedByStatus
-                      ? <Combobox className="h-7 text-[11px]" options={dropdowns.TaskCompletionStatusByPPC || handleLabels} value={issue.TaskCompletionStatusByRaisedBy || ''} disabled={Boolean(saving)} onChange={(value) => { updateIssue('TaskCompletionStatusByRaisedBy', value); if (value) saveFields('raisedByStatus', { TaskCompletionStatusByRaisedBy: value, RaisedByStatusEmpId: currentEmpId, RaisedByStatusName: headName(currentEmpId) }, 'Raised by task status saved.'); }} />
+                      ? (
+                        <StatusSelectWithSave
+                          options={dropdowns.TaskCompletionStatusByPPC || handleLabels}
+                          value={raisedByStatusDraft}
+                          disabled={Boolean(saving)}
+                          saveDisabled={!raisedByStatusDraft}
+                          feedback={saveFeedback.raisedByStatus || 'idle'}
+                          onChange={(value) => setRaisedByStatusDraft(value)}
+                          onSave={requestSaveRaisedByStatus}
+                          placeholder="Select final status"
+                        />
+                      )
                       : <ReadValue value={issue.TaskCompletionStatusByRaisedBy} />}
                   </Field>
                 </div>
@@ -1666,10 +1851,12 @@ function EditIssueDetailsContent() {
                     )}
                   </div>
                   {assignedHeadIds.length ? <div className="grid grid-cols-1 gap-1.5 @lg:grid-cols-2 @4xl:grid-cols-3">{assignedHeadIds.map((employeeId, idx) => {
-                    const handler = handlers.find((item) => String(item.HandlerEmpId || '').toUpperCase() === employeeId.toUpperCase()) || { HandlerEmpId: employeeId, HandlerName: headName(employeeId), Status: 'Open' };
-                    const isSelf = String(employeeId).toUpperCase() === currentEmpId.toUpperCase();
-                    const isClosedSelf = String(handler.Status || '').trim().toLowerCase() === 'closed';
-                    const isTurn = sequenceMode !== 'Sequence' || (activeSequenceEmpId && activeSequenceEmpId.toUpperCase() === employeeId.toUpperCase());
+                    const empKey = String(employeeId).trim().toUpperCase();
+                    const handler = handlers.find((item) => String(item.HandlerEmpId || '').trim().toUpperCase() === empKey) || { HandlerEmpId: employeeId, HandlerName: headName(employeeId), Status: 'Open' };
+                    const empDraft = handlerStatusDrafts[empKey] ?? handler.Status ?? 'Open';
+                    const isSelf = empKey === currentEmpId.toUpperCase();
+                    const isClosedSelf = isDoneTaskStatus(handler.Status);
+                    const isTurn = sequenceMode !== 'Sequence' || (activeSequenceEmpId && activeSequenceEmpId.toUpperCase() === empKey);
                     const canUpdate = isAdmin || (isHandlerUnlocked && !isClosed && isSelf && !isClosedSelf && isTurn);
                     return (
                       <div key={employeeId} className="rounded-md border border-border/70 bg-background/60 p-2">
@@ -1680,10 +1867,20 @@ function EditIssueDetailsContent() {
                           <span className="rounded-full bg-muted px-1.5 py-0.2 text-[9px]">{handler.Status || 'Open'}</span>
                         </div>
                         {canUpdate ? (
-                          <Combobox className="h-7 text-[11px]" options={handleLabels} value={handler.Status || 'Open'} onChange={(status) => saveHandlerStatus(handler, status)} placeholder="Update status" />
+                          <StatusSelectWithSave
+                            options={handleLabels}
+                            value={empDraft}
+                            disabled={Boolean(saving)}
+                            saveDisabled={!empDraft}
+                            feedback={saveFeedback[`handlerStatus:${empKey}`] || 'idle'}
+                            onChange={(status) => setHandlerStatusDrafts((current) => ({ ...current, [empKey]: status }))}
+                            onSave={() => requestSaveHandlerStatus(handler)}
+                            placeholder="Update status"
+                            compact
+                          />
                         ) : (
                           <p className="text-[10px] text-muted-foreground">
-                            {isSelf && isClosedSelf ? 'Closed' : isSelf && sequenceMode === 'Sequence' && isHandlerUnlocked && !isTurn ? 'Waiting in sequence' : employeeId}
+                            {isSelf && isClosedSelf ? handler.Status : isSelf && sequenceMode === 'Sequence' && isHandlerUnlocked && !isTurn ? 'Waiting in sequence' : employeeId}
                           </p>
                         )}
                       </div>
@@ -1745,7 +1942,7 @@ function EditIssueDetailsContent() {
                   <StatCard icon={Users} label="Assigned heads" value={assignedHeadIds.length} />
                   <StatCard icon={Activity} label="History entries" value={logs.length} />
                   <StatCard icon={Paperclip} label="Attachments" value={attachments.length} />
-                  <StatCard icon={CheckCircle2} label="Handler statuses closed" value={`${handlers.filter((item) => String(item.Status).toLowerCase() === 'closed').length}/${assignedHeadIds.length}`} />
+                  <StatCard icon={CheckCircle2} label="Handler statuses completed" value={`${handlers.filter((item) => isDoneTaskStatus(item.Status)).length}/${assignedHeadIds.length}`} />
                   <StatCard icon={CalendarDays} label="Expected target" value={dateLabel(issue.ExpectedTargetDate)} />
                   <StatCard icon={ShieldCheck} label="PPC status" value={issue.SubmissionStatus || '—'} />
                 </div>
@@ -1769,6 +1966,116 @@ function EditIssueDetailsContent() {
           <span className="h-12 w-1 rounded-full bg-muted-foreground/30 transition-colors group-hover:bg-primary/60" />
         </div>
       </div>
+
+      <Dialog
+        open={Boolean(confirmTaskStatus)}
+        onOpenChange={(open) => {
+          if (!open && !saving) setConfirmTaskStatus(null);
+        }}
+      >
+        <DialogContent className="max-w-lg p-4">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-sm font-bold">
+              <AlertTriangle className="size-4 shrink-0 text-amber-600" />
+              <span>{confirmTaskStatus?.title || 'Confirm Task Status'}</span>
+            </DialogTitle>
+            <p className="text-xs text-muted-foreground">
+              {confirmTaskStatus?.description}
+            </p>
+          </DialogHeader>
+
+          <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-1.5">
+              <div>
+                <span className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">Issue Number</span>
+                <p className="font-mono text-xs font-bold text-foreground">{issue.IssueNumber || '—'}</p>
+              </div>
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                  String(confirmTaskStatus?.value || '').trim().toLowerCase().includes('terminat')
+                    ? 'border-rose-500/30 bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                    : 'border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                }`}
+              >
+                Status: {confirmTaskStatus?.value}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              <div>
+                <span className="block text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">Date &amp; Time Raised</span>
+                <span className="font-medium text-foreground">
+                  {dateLabel(issue.DateRaised)} {timeValue(issue.TimeRaised) || ''}
+                </span>
+              </div>
+              <div>
+                <span className="block text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">Raised By</span>
+                <span className="font-medium text-foreground">
+                  {issue.RaisedPersonName ? `${issue.RaisedPersonName} (${issue.RaisedPersonId || ''})` : issue.RaisedPersonId || '—'}
+                </span>
+              </div>
+              <div>
+                <span className="block text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">Raised Section / Sub Section</span>
+                <span className="font-medium text-foreground">
+                  {issue.RaisedSection || '—'} / {issue.SubSection || '—'}
+                </span>
+              </div>
+              <div>
+                <span className="block text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">Responsible Section</span>
+                <span className="font-medium text-foreground">{issue.ResponsibleSection || '—'}</span>
+              </div>
+              <div>
+                <span className="block text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">Type / Effects On</span>
+                <span className="font-medium text-foreground">
+                  {issue.TypeOfRequest || '—'} / {issue.EffectsOn || '—'}
+                </span>
+              </div>
+              <div>
+                <span className="block text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">Priority / Target Date</span>
+                <span className="font-medium text-foreground">
+                  {issue.PriorityCategory || '—'} / {dateLabel(issue.ExpectedTargetDate)}
+                </span>
+              </div>
+              <div className="sm:col-span-2">
+                <span className="block text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">Assigned Handlers</span>
+                <span className="font-medium text-foreground">
+                  {assignedHeadIds.length ? assignedHeadIds.map(headName).join(', ') : 'None'}
+                </span>
+              </div>
+              <div className="sm:col-span-2">
+                <span className="block text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">Description</span>
+                <p className="max-h-24 overflow-y-auto whitespace-pre-wrap break-words rounded border border-border/60 bg-background/70 p-1.5 text-[11px] text-foreground">
+                  {issue.Description || '—'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-2">
+            <button
+              type="button"
+              disabled={Boolean(saving)}
+              onClick={() => setConfirmTaskStatus(null)}
+              className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-background px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(saving)}
+              onClick={handleConfirmTaskStatusSave}
+              className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                String(confirmTaskStatus?.value || '').trim().toLowerCase().includes('terminat')
+                  ? 'bg-rose-600 hover:bg-rose-700'
+                  : 'bg-primary hover:bg-primary/90'
+              }`}
+            >
+              {saving && <Loader2 className="size-3.5 animate-spin" />}
+              OK, Save Status
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </main>
   );
 }
