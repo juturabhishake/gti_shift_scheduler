@@ -1,14 +1,30 @@
 "use client";
 
-import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import Image from "next/image";
 import { cn } from "@/lib/utils";
 import { navItems, navSecondaryItems } from "@/app/config/navigation";
-import { NavRecursive } from "./NavRecursive";
+import { NavRecursive, resolveNavPathname } from "./NavRecursive";
 import { SidebarProfile } from "./SidebarProfile";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { getStoredAuth, redirectToLogin } from "@/lib/auth";
+
+function SidebarNavSections({ items, secondaryItems, collapsed, pathname, onNavigate }) {
+  const searchParams = useSearchParams();
+  const activePathname = resolveNavPathname(pathname, searchParams);
+
+  return (
+    <>
+      <NavRecursive items={items} collapsed={collapsed} pathname={activePathname} onNavigate={onNavigate} />
+      {secondaryItems.length > 0 && (
+        <div className="mx-1 mt-2.5 border-t border-sidebar-border/70 pt-2">
+          <NavRecursive items={secondaryItems} collapsed={collapsed} pathname={activePathname} onNavigate={onNavigate} />
+        </div>
+      )}
+    </>
+  );
+}
 
 export function AppSidebar({ collapsed = false, onNavigate, embedded = false }) {
   const pathname = usePathname();
@@ -98,12 +114,26 @@ export function AppSidebar({ collapsed = false, onNavigate, embedded = false }) 
         </div>
 
         <nav className={cn("flex-1 overflow-y-auto py-2", collapsed ? "px-1.5" : "px-2")}>
-          <NavRecursive items={items} collapsed={collapsed} pathname={pathname} onNavigate={onNavigate} />
-          {secondaryItems.length > 0 && (
-            <div className="mx-1 mt-2.5 border-t border-sidebar-border/70 pt-2">
-              <NavRecursive items={secondaryItems} collapsed={collapsed} pathname={pathname} onNavigate={onNavigate} />
-            </div>
-          )}
+          <Suspense
+            fallback={(
+              <>
+                <NavRecursive items={items} collapsed={collapsed} pathname={pathname} onNavigate={onNavigate} />
+                {secondaryItems.length > 0 && (
+                  <div className="mx-1 mt-2.5 border-t border-sidebar-border/70 pt-2">
+                    <NavRecursive items={secondaryItems} collapsed={collapsed} pathname={pathname} onNavigate={onNavigate} />
+                  </div>
+                )}
+              </>
+            )}
+          >
+            <SidebarNavSections
+              items={items}
+              secondaryItems={secondaryItems}
+              collapsed={collapsed}
+              pathname={pathname}
+              onNavigate={onNavigate}
+            />
+          </Suspense>
         </nav>
 
         <SidebarProfile collapsed={collapsed} user={user} />

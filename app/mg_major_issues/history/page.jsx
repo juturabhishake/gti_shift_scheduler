@@ -49,12 +49,33 @@ function sqlBit(value) {
   return value === true || value === 1 || value === '1';
 }
 
+function isDoneTaskStatus(value) {
+  const key = String(value || '').trim().toLowerCase();
+  return key === 'closed' || key === 'terminated' || key === 'terminate';
+}
+
+function isIssueFullyDone(row) {
+  const submissionKey = String(row?.SubmissionStatus || '').trim().toLowerCase();
+  if (submissionKey === 'solved' || submissionKey === 'terminated' || submissionKey === 'rejected') return true;
+  const assignedIds = String(row?.ResponsibleSectionHeadId || '')
+    .split(',')
+    .map((item) => item.trim().toUpperCase())
+    .filter(Boolean);
+  const handlers = Array.isArray(row?.HandlerStatuses) ? row.HandlerStatuses : [];
+  const allHandlersDone = assignedIds.length > 0 && assignedIds.every((empKey) => {
+    const match = handlers.find((item) => String(item.HandlerEmpId || '').trim().toUpperCase() === empKey);
+    return isDoneTaskStatus(match?.Status);
+  });
+  return Boolean(allHandlersDone && isDoneTaskStatus(row?.TaskCompletionStatusByPPC) && isDoneTaskStatus(row?.TaskCompletionStatusByRaisedBy));
+}
+
 export default function HistoryPage() {
   const { currentUser, allUsers } = useIssues();
   const PAGE_ID_FOR_THIS_FORM = 2035;
 
   const { isLoading: isAccessLoading, hasAccess } = useAccessCheck(PAGE_ID_FOR_THIS_FORM);
   const { hasAccess: isAdmin } = useAdminAccessCheck(PAGE_ID_FOR_THIS_FORM);
+  const { hasAccess: isFormAdmin } = useAdminAccessCheck(2034);
 
   const storedAuth = typeof window !== 'undefined' ? getStoredAuth() : null;
   const currentRole = String(currentUser?.role || currentUser?.Position || storedAuth?.role || '').trim().toUpperCase();
@@ -169,6 +190,20 @@ export default function HistoryPage() {
     return records;
   }, [activeTab, raisedRecords, responsibleRecords, ppcQueueRecords, records]);
 
+  const canEditRow = useCallback((row) => {
+    if (isFormAdmin) return true;
+    if (isIssueFullyDone(row)) return false;
+    if (isPPC) return true;
+    const empKey = String(currentEmpId || '').trim().toUpperCase();
+    if (!empKey) return false;
+    if (String(row?.RaisedPersonId || '').trim().toUpperCase() === empKey) return true;
+    const assignedIds = String(row?.ResponsibleSectionHeadId || '')
+      .split(',')
+      .map((item) => item.trim().toUpperCase())
+      .filter(Boolean);
+    return assignedIds.includes(empKey);
+  }, [isFormAdmin, isPPC, currentEmpId]);
+
   if (isAccessLoading || !currentEmpId || (!hasLoadedOnce && loading)) {
     return (
       <div className="flex min-h-[60vh] flex-1 items-center justify-center p-8">
@@ -205,6 +240,7 @@ export default function HistoryPage() {
       loading={loading}
       isAdmin={isAdmin}
       showEditAction
+      canEditRow={canEditRow}
       fromParam="history"
       exportFileName={`mg-major-issues-${activeTab}`}
       dateRange={dateRange}

@@ -59,6 +59,7 @@ export default function MgIssuesDataGrid({
   loading = false,
   isAdmin = false,
   showEditAction = false,
+  canEditRow = null,
   fromParam = 'view',
   exportFileName = 'mg-major-issues',
   dateRange,
@@ -720,7 +721,7 @@ export default function MgIssuesDataGrid({
                         >
                           <Eye className="size-3.5" />
                         </button>
-                        {showEditAction && (
+                        {showEditAction && (!canEditRow || canEditRow(row)) && (
                           <button
                             type="button"
                             onClick={() => openEdit(row)}

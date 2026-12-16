@@ -30,7 +30,9 @@ import {
   X,
 } from 'lucide-react';
 import { decryptId, encryptId } from '@/lib/crypto';
+import { getStoredAuth } from '@/lib/auth';
 import { useAccessCheck } from '@/lib/useAccessCheck';
+import { useAdminAccessCheck } from '@/lib/checkAdmin';
 import { useIssues } from '@/app/mg_major_issues/context/IssuesContext';
 import {
   formatBadgeDateTime,
@@ -127,8 +129,14 @@ function IssueDetailsContent() {
   const id = decryptId(encryptedId);
   const from = searchParams.get('from');
   const returnPath = getReturnPath(from);
-  const { isLoading: isAccessLoading, hasAccess } = useAccessCheck(from === 'history' ? 2035 : 2036);
-  const { allUsers } = useIssues();
+  const detailsPageId = from === 'history' ? 2035 : 2036;
+  const { isLoading: isAccessLoading, hasAccess } = useAccessCheck(detailsPageId);
+  const { isLoading: isAdminLoading, hasAccess: isAdmin } = useAdminAccessCheck(2034);
+  const { currentUser, allUsers } = useIssues();
+  const storedAuth = typeof window !== 'undefined' ? getStoredAuth() : null;
+  const currentEmpId = String(currentUser?.EmployeeId || storedAuth?.employeeId || '').trim();
+  const currentRole = String(currentUser?.role || currentUser?.Position || storedAuth?.role || '').trim().toUpperCase();
+  const isPPC = currentRole === 'PPC';
   const [record, setRecord] = useState(null);
   const [attachments, setAttachments] = useState([]);
   const [handlers, setHandlers] = useState([]);
@@ -239,7 +247,7 @@ function IssueDetailsContent() {
   const allHandlersClosed = assignments.length > 0 && assignments.every((handler) => isDoneStatus(handler.status));
   const anyHandlerTerminated = assignments.some((handler) => String(handler.status || '').trim().toLowerCase().includes('terminat'));
   const isTerminalAtPpc = ['solved', 'terminated', 'rejected'].includes(ppcSubmission);
-  const issueIsClosed = ['solved', 'terminated'].includes(ppcSubmission) || (allHandlersClosed && isDoneStatus(ppcTaskStatus) && isDoneStatus(raisedByTaskStatus));
+  const issueIsClosed = isTerminalAtPpc || (allHandlersClosed && isDoneStatus(ppcTaskStatus) && isDoneStatus(raisedByTaskStatus));
   const progressSteps = isTerminalAtPpc
     ? [
         { label: 'Issue Raised', state: 'complete', detail: formatDate(record?.DateRaised) },
@@ -272,7 +280,14 @@ function IssueDetailsContent() {
           detail: record?.TaskCompletionStatusByRaisedBy || 'Pending',
         },
       ];
-  if (isAccessLoading || loading) {
+  const isRaisedPerson = Boolean(
+    currentEmpId && String(record?.RaisedPersonId || '').trim().toUpperCase() === currentEmpId.toUpperCase()
+  );
+  const isAssignedHead = Boolean(
+    currentEmpId && assignments.some((item) => String(item.empId || '').trim().toUpperCase() === currentEmpId.toUpperCase())
+  );
+  const canEditIssue = Boolean(isAdmin || (!issueIsClosed && (isPPC || isRaisedPerson || isAssignedHead)));
+  if (isAccessLoading || isAdminLoading || loading) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -325,10 +340,12 @@ function IssueDetailsContent() {
           </button>
           <h1 className="truncate text-sm font-semibold tracking-tight sm:text-base">Issue Overview</h1>
         </div>
-        <button type="button" onClick={() => router.push(formUrl)} className="inline-flex h-7 items-center gap-1 rounded-md border border-primary/40 bg-primary/5 px-2.5 text-xs font-semibold text-primary hover:bg-primary/10">
-          <Pencil className="size-3.5" />
-          Edit
-        </button>
+        {canEditIssue && (
+          <button type="button" onClick={() => router.push(formUrl)} className="inline-flex h-7 items-center gap-1 rounded-md border border-primary/40 bg-primary/5 px-2.5 text-xs font-semibold text-primary hover:bg-primary/10">
+            <Pencil className="size-3.5" />
+            Edit
+          </button>
+        )}
       </header>
 
       <section className="grid shrink-0 gap-1.5 rounded-lg border border-border bg-card px-2.5 py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">

@@ -91,12 +91,15 @@ export default async function handler(req, res) {
         const ob = b.Order != null ? b.Order : idOrder.indexOf(b.HandlerEmpId.toUpperCase()) + 1000;
         return oa - ob;
       });
-      const closedCount = handlers.filter((handler) => String(handler.Status).trim().toUpperCase() === 'CLOSED').length;
+      const isDone = (status) => ['CLOSED', 'TERMINATED', 'TERMINATE'].includes(String(status || '').trim().toUpperCase());
+      const closedCount = handlers.filter((handler) => isDone(handler.Status)).length;
+      const allDone = handlers.length > 0 && closedCount === handlers.length;
+      const anyTerminated = handlers.some((handler) => String(handler.Status || '').trim().toUpperCase().includes('TERMINAT'));
       issue.HandlerStatuses = handlers;
       issue.HandlerCount = handlers.length;
       issue.HandlerClosedCount = closedCount;
       if (handlers.length) {
-        issue.TaskCompletionStatusByHandler = closedCount === handlers.length ? 'Closed' : 'Pending';
+        issue.TaskCompletionStatusByHandler = allDone ? (anyTerminated ? 'Terminated' : 'Closed') : 'Pending';
       } else {
         issue.TaskCompletionStatusByHandler = '';
       }

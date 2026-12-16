@@ -1,8 +1,8 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Fragment } from "react";
+import { Fragment, Suspense } from "react";
 import { Home } from "lucide-react";
 import {
   Breadcrumb,
@@ -13,6 +13,7 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
 import { navItems, navSecondaryItems } from "@/app/config/navigation";
+import { resolveNavPathname } from "./NavRecursive";
 
 function findTrail(items, pathname) {
   for (const item of items) {
@@ -27,10 +28,7 @@ function findTrail(items, pathname) {
   return null;
 }
 
-export function Breadcrumbs() {
-  const pathname = usePathname();
-  const trail = findTrail([...navItems, ...navSecondaryItems], pathname) || [];
-
+function BreadcrumbsListView({ trail }) {
   return (
     <Breadcrumb className="hidden min-w-0 flex-1 md:block">
       <BreadcrumbList className="min-w-0 flex-nowrap text-[11px] sm:gap-1.5">
@@ -62,5 +60,27 @@ export function Breadcrumbs() {
         })}
       </BreadcrumbList>
     </Breadcrumb>
+  );
+}
+
+function BreadcrumbsWithParams() {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const activePathname = resolveNavPathname(pathname, searchParams);
+  const trail = findTrail([...navItems, ...navSecondaryItems], activePathname) || [];
+  return <BreadcrumbsListView trail={trail} />;
+}
+
+function BreadcrumbsFallback() {
+  const pathname = usePathname();
+  const trail = findTrail([...navItems, ...navSecondaryItems], pathname) || [];
+  return <BreadcrumbsListView trail={trail} />;
+}
+
+export function Breadcrumbs() {
+  return (
+    <Suspense fallback={<BreadcrumbsFallback />}>
+      <BreadcrumbsWithParams />
+    </Suspense>
   );
 }

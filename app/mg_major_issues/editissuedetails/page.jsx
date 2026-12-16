@@ -100,6 +100,20 @@ function periodBetween(start, end) {
   return `${Math.round((endDay - startDay) / 86400000)} days`;
 }
 
+function normalizeIssueRecord(issueData) {
+  if (!issueData) return {};
+  const normalized = {
+    ...issueData,
+    DateRaised: dateValue(issueData.DateRaised),
+    TimeRaised: timeValue(issueData.TimeRaised),
+    ExpectedTargetDate: dateValue(issueData.ExpectedTargetDate),
+    HandlerGivenTarget: dateValue(issueData.HandlerGivenTarget),
+    ActualTaskCompletionDate: dateValue(issueData.ActualTaskCompletionDate),
+  };
+  normalized.TaskCompletionPeriod = periodBetween(normalized.ExpectedTargetDate, normalized.ActualTaskCompletionDate);
+  return normalized;
+}
+
 function Field({ label, children, wide = false, hint }) {
   return (
     <div className={`min-w-0 ${wide ? '@xs:col-span-2 @2xl:col-span-3' : ''}`}>
@@ -437,6 +451,7 @@ function EditIssueDetailsContent() {
     [allUsers]
   );
 
+  const [savedIssue, setSavedIssue] = useState({});
   const [issue, setIssue] = useState({});
   const [originalHeadIds, setOriginalHeadIds] = useState([]);
   const [attachments, setAttachments] = useState([]);
@@ -513,15 +528,8 @@ function EditIssueDetailsContent() {
         ]);
         if (!issueData) throw new Error('The requested issue was not found.');
         if (cancelled) return;
-        const normalized = {
-          ...issueData,
-          DateRaised: dateValue(issueData.DateRaised),
-          TimeRaised: timeValue(issueData.TimeRaised),
-          ExpectedTargetDate: dateValue(issueData.ExpectedTargetDate),
-          HandlerGivenTarget: dateValue(issueData.HandlerGivenTarget),
-          ActualTaskCompletionDate: dateValue(issueData.ActualTaskCompletionDate),
-        };
-        normalized.TaskCompletionPeriod = periodBetween(normalized.ExpectedTargetDate, normalized.ActualTaskCompletionDate);
+        const normalized = normalizeIssueRecord(issueData);
+        setSavedIssue(normalized);
         setIssue(normalized);
         setOriginalHeadIds(String(normalized.ResponsibleSectionHeadId || '').split(',').map((value) => value.trim()).filter(Boolean));
         setPpcTaskStatusDraft(normalized.TaskCompletionStatusByPPC || '');
@@ -564,36 +572,43 @@ function EditIssueDetailsContent() {
     };
   }, [isResizing]);
 
-  const issueNumber = issue?.IssueNumber || '';
+  const issueNumber = savedIssue?.IssueNumber || issue?.IssueNumber || '';
+  const draftHeadIdText = issue?.ResponsibleSectionHeadId || '';
+  const savedHeadIdText = savedIssue?.ResponsibleSectionHeadId || '';
   const assignedHeadIds = useMemo(
-    () => String(issue?.ResponsibleSectionHeadId || '').split(',').map((value) => value.trim()).filter(Boolean),
-    [issue?.ResponsibleSectionHeadId]
+    () => String(draftHeadIdText).split(',').map((value) => value.trim()).filter(Boolean),
+    [draftHeadIdText]
   );
-  const isAssignedHead = Boolean(currentEmpId && assignedHeadIds.some((value) => value.toUpperCase() === currentEmpId.toUpperCase()));
-  const isRaisedPerson = Boolean(currentEmpId && String(issue?.RaisedPersonId || '').trim().toUpperCase() === currentEmpId.toUpperCase());
+  const savedAssignedHeadIds = useMemo(
+    () => String(savedHeadIdText).split(',').map((value) => value.trim()).filter(Boolean),
+    [savedHeadIdText]
+  );
+  const isAssignedHead = Boolean(currentEmpId && savedAssignedHeadIds.some((value) => value.toUpperCase() === currentEmpId.toUpperCase()));
+  const isRaisedPerson = Boolean(currentEmpId && String(savedIssue?.RaisedPersonId || '').trim().toUpperCase() === currentEmpId.toUpperCase());
   const issueDetailsComplete = Boolean(
-    issue?.IssueNumber && issue?.DateRaised && issue?.TimeRaised && issue?.RaisedSection && issue?.SubSection &&
-    issue?.RaisedPersonId && issue?.TypeOfRequest && issue?.Description && issue?.EffectsOn &&
-    issue?.ResponsibleSection && issue?.FirstLevelInformedId
+    savedIssue?.IssueNumber && savedIssue?.DateRaised && savedIssue?.TimeRaised && savedIssue?.RaisedSection && savedIssue?.SubSection &&
+    savedIssue?.RaisedPersonId && savedIssue?.TypeOfRequest && savedIssue?.Description && savedIssue?.EffectsOn &&
+    savedIssue?.ResponsibleSection && savedIssue?.FirstLevelInformedId
   );
-  const submissionKey = String(issue?.SubmissionStatus || '').trim().toLowerCase();
+  const submissionKey = String(savedIssue?.SubmissionStatus || '').trim().toLowerCase();
   const isPpcSubmitted = Boolean(issueDetailsComplete && submissionKey === 'submitted');
-  const isTerminalSubmission = Boolean(submissionKey === 'solved' || submissionKey === 'terminated');
-  const isPpcClosed = isDoneTaskStatus(issue?.TaskCompletionStatusByPPC);
-  const isRaisedByClosed = isDoneTaskStatus(issue?.TaskCompletionStatusByRaisedBy);
-  const allHandlersClosed = assignedHeadIds.length > 0 && assignedHeadIds.every((employeeId) => {
+  const isTerminalSubmission = Boolean(submissionKey === 'solved' || submissionKey === 'terminated' || submissionKey === 'rejected');
+  const isPpcClosed = isDoneTaskStatus(savedIssue?.TaskCompletionStatusByPPC);
+  const isRaisedByClosed = isDoneTaskStatus(savedIssue?.TaskCompletionStatusByRaisedBy);
+  const allHandlersClosed = savedAssignedHeadIds.length > 0 && savedAssignedHeadIds.every((employeeId) => {
     const status = handlers.find((handler) => String(handler.HandlerEmpId || '').toUpperCase() === employeeId.toUpperCase())?.Status;
     return isDoneTaskStatus(status);
   });
   const isClosed = Boolean(isTerminalSubmission || (isPpcClosed && allHandlersClosed && isRaisedByClosed));
-  const sequenceMode = String(issue?.HandlerSequenceMode || 'Individual').trim().toLowerCase() === 'sequence' ? 'Sequence' : 'Individual';
+  const savedSequenceMode = String(savedIssue?.HandlerSequenceMode || 'Individual').trim().toLowerCase() === 'sequence' ? 'Sequence' : 'Individual';
+  const draftSequenceMode = String(issue?.HandlerSequenceMode || 'Individual').trim().toLowerCase() === 'sequence' ? 'Sequence' : 'Individual';
   const activeSequenceEmpId = useMemo(() => {
-    if (sequenceMode !== 'Sequence' || !isPpcSubmitted) return '';
-    return assignedHeadIds.find((employeeId) => {
+    if (savedSequenceMode !== 'Sequence' || !isPpcSubmitted) return '';
+    return savedAssignedHeadIds.find((employeeId) => {
       const status = handlers.find((handler) => String(handler.HandlerEmpId || '').toUpperCase() === employeeId.toUpperCase())?.Status;
       return !isDoneTaskStatus(status);
     }) || '';
-  }, [sequenceMode, isPpcSubmitted, assignedHeadIds, handlers]);
+  }, [savedSequenceMode, isPpcSubmitted, savedAssignedHeadIds, handlers]);
   const myHandlerRecord = handlers.find(
     (handler) => String(handler.HandlerEmpId || '').trim().toUpperCase() === currentEmpId.toUpperCase()
   );
@@ -602,7 +617,7 @@ function EditIssueDetailsContent() {
   );
   const isHandlerTurn = Boolean(
     isAssignedHead && (
-      sequenceMode !== 'Sequence' ||
+      savedSequenceMode !== 'Sequence' ||
       (activeSequenceEmpId && activeSequenceEmpId.toUpperCase() === currentEmpId.toUpperCase())
     )
   );
@@ -625,29 +640,25 @@ function EditIssueDetailsContent() {
         : isRaisedByClosed && isRaisedPerson
           ? 'You have closed or terminated the issue. Editing is locked.'
           : 'Issue is closed. Changes are locked.';
+  const isRelatedParticipant = Boolean(isPPC || isAssignedHead || isRaisedPerson);
+  const hasActiveRoleAccess = Boolean(
+    (isPPC && !isPpcClosed) ||
+    (isAssignedHead && !isMyHandlerClosed && isHandlerTurn) ||
+    (isRaisedPerson && !isRaisedByClosed)
+  );
   const canEditDetails = Boolean(
-    isAdmin || (
-      !isClosed && !isUserTaskClosed && (
-        (isPPC && !isPpcClosed) ||
-        (isAssignedHead && !isMyHandlerClosed && (!isPpcSubmitted || isHandlerTurn)) ||
-        (isRaisedPerson && !isRaisedByClosed)
-      )
-    )
+    isAdmin || (!isClosed && !isUserTaskClosed && hasActiveRoleAccess && (isPPC || isAssignedHead && (!isPpcSubmitted || isHandlerTurn) || isRaisedPerson))
   );
   const canEditPpc = Boolean(isAdmin || (!isClosed && !isPpcClosed && isPPC && issueDetailsComplete));
   const canEditHandler = Boolean(isAdmin || (isHandlerUnlocked && !isClosed && !isMyHandlerClosed && isHandlerTurn));
   const canEditPpcTaskStatus = Boolean(isAdmin || (isPpcSubmitted && allHandlersClosed && !isPpcClosed && !isClosed && isPPC));
   const canEditRaisedByStatus = Boolean(isAdmin || (isPpcSubmitted && allHandlersClosed && isPpcClosed && !isRaisedByClosed && !isClosed && isRaisedPerson));
   const canUploadAttachments = Boolean(
-    isAdmin || (
-      isPpcSubmitted && !isClosed && !isUserTaskClosed && (
-        (isPPC && !isPpcClosed) ||
-        (isAssignedHead && !isMyHandlerClosed && isHandlerTurn) ||
-        (isRaisedPerson && !isRaisedByClosed)
-      )
-    )
+    isAdmin || (isPpcSubmitted && !isClosed && !isUserTaskClosed && hasActiveRoleAccess)
   );
-  const canPostComment = Boolean(isAdmin || (isPpcSubmitted && !isClosed && !isUserTaskClosed));
+  const canPostComment = Boolean(
+    isAdmin || (isPpcSubmitted && !isClosed && !isUserTaskClosed && hasActiveRoleAccess)
+  );
   const ppcLockReason = isClosed
     ? 'Issue is closed.'
     : isPpcClosed && isPPC
@@ -691,7 +702,16 @@ function EditIssueDetailsContent() {
               : isPpcClosed && !isRaisedPerson
                 ? 'Waiting for the raised person to close Raised By Status.'
                 : '';
-  const attachmentLockReason = ppcStatusLockReason || 'You do not have permission to upload attachments.';
+  const attachmentLockReason = isAdmin
+    ? ''
+    : !isRelatedParticipant
+      ? 'Only the Raised Person, PPC, Assigned Section Heads, or Admin can upload attachments.'
+      : ppcStatusLockReason || (!hasActiveRoleAccess ? userClosedLockReason : 'You do not have permission to upload attachments.');
+  const commentLockReason = isAdmin
+    ? ''
+    : !isRelatedParticipant
+      ? 'Only the Raised Person, PPC, Assigned Section Heads, or Admin can post comments.'
+      : ppcStatusLockReason || (!hasActiveRoleAccess ? userClosedLockReason : 'Work notes are unavailable for this issue.');
 
   const sortedLogs = useMemo(
     () => [...logs].sort((a, b) => new Date(b.CreatedAt || 0) - new Date(a.CreatedAt || 0)),
@@ -760,22 +780,39 @@ function EditIssueDetailsContent() {
     setIssue((current) => ({ ...current, [field]: value }));
   }
 
-  async function refreshHistory() {
-    if (!issue?.Id) return;
-    const query = `issueId=${encodeURIComponent(issue.Id)}`;
-    const [logResponse, attachmentResponse, handlerResponse] = await Promise.all([
+  async function refreshHistory(syncDraftKeys = null) {
+    const targetId = savedIssue?.Id || issue?.Id;
+    if (!targetId) return;
+    const query = `issueId=${encodeURIComponent(targetId)}`;
+    const [issueResponse, logResponse, attachmentResponse, handlerResponse] = await Promise.all([
+      fetch(`/api/issues/get?id=${encodeURIComponent(targetId)}`),
       fetch(`/api/issues/logs?${query}`),
       fetch(`/api/issues/attachments?${query}`),
       fetch(`/api/issues/handler-status?${query}`),
     ]);
-    if (!logResponse.ok || !attachmentResponse.ok || !handlerResponse.ok) {
+    if (!issueResponse.ok || !logResponse.ok || !attachmentResponse.ok || !handlerResponse.ok) {
       throw new Error('Unable to refresh issue history.');
     }
-    const [nextLogs, nextAttachments, nextHandlers] = await Promise.all([
+    const [issueData, nextLogs, nextAttachments, nextHandlers] = await Promise.all([
+      issueResponse.json(),
       logResponse.json(),
       attachmentResponse.json(),
       handlerResponse.json(),
     ]);
+    if (issueData) {
+      const normalized = normalizeIssueRecord(issueData);
+      setSavedIssue(normalized);
+      setOriginalHeadIds(String(normalized.ResponsibleSectionHeadId || '').split(',').map((value) => value.trim()).filter(Boolean));
+      if (Array.isArray(syncDraftKeys) && syncDraftKeys.length) {
+        setIssue((current) => {
+          const next = { ...current };
+          syncDraftKeys.forEach((fieldKey) => {
+            next[fieldKey] = normalized[fieldKey];
+          });
+          return next;
+        });
+      }
+    }
     setLogs(Array.isArray(nextLogs) ? nextLogs : []);
     setAttachments(Array.isArray(nextAttachments) ? nextAttachments : []);
     setHandlers(Array.isArray(nextHandlers) ? nextHandlers : []);
@@ -792,26 +829,28 @@ function EditIssueDetailsContent() {
     setSaving(key);
     setSaveFeedbackFor(key, 'loading');
     try {
-      const nextIssue = { ...issue, ...payload };
+      const targetId = savedIssue?.Id || issue.Id;
+      const nextIssue = { ...savedIssue, ...payload };
       nextIssue.TaskCompletionPeriod = periodBetween(nextIssue.ExpectedTargetDate, nextIssue.ActualTaskCompletionDate);
       const response = await fetch('/api/issues/save', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...nextIssue, Id: issue.Id, UserTag: getUserTag() }),
+        body: JSON.stringify({ ...nextIssue, Id: targetId, UserTag: getUserTag() }),
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'Unable to save issue changes.');
       setSaveFeedbackFor(key, 'success');
-      setIssue((current) => {
-        const updated = { ...current, ...payload };
-        return {
-          ...updated,
-          TaskCompletionPeriod: periodBetween(updated.ExpectedTargetDate, updated.ActualTaskCompletionDate),
-        };
-      });
       toast.success(successMessage);
       try {
-        await refreshHistory();
+        await refreshHistory([
+          ...Object.keys(payload),
+          'PpcSubmittedAt',
+          'TaskCompletionPeriod',
+          'UpdatedBy',
+          'UpdatedAt',
+          'ResponsibleSectionHeadId',
+          'ResponsibleSectionHeadName',
+        ]);
       } catch (refreshError) {
         console.error('Issue saved but history refresh failed:', refreshError);
         toast.error('Issue saved, but history could not be refreshed.');
@@ -905,15 +944,16 @@ function EditIssueDetailsContent() {
         SubmissionStatus: issue.SubmissionStatus,
         ResponsibleSectionHeadId: orderedAllowedIds.join(', '),
         ResponsibleSectionHeadName: selectedNames,
-        HandlerSequenceMode: sequenceMode,
+        HandlerSequenceMode: draftSequenceMode,
       },
       'PPC review saved.',
       ['PriorityCategory', 'ExpectedTargetDate', 'SubmissionStatus']
     );
     if (saved) {
-      if (orderedAllowedIds.length) await syncHandlerOrders(orderedAllowedIds);
-      if (!isAdmin) setOriginalHeadIds((current) => Array.from(new Set([...current, ...orderedAllowedIds])));
-      await refreshHistory().catch(() => {});
+      if (orderedAllowedIds.length) {
+        await syncHandlerOrders(orderedAllowedIds);
+        await refreshHistory().catch(() => {});
+      }
     }
   }
 
@@ -932,7 +972,7 @@ function EditIssueDetailsContent() {
   }
 
   function handleReorderAssignees(nextIds) {
-    if (sequenceMode !== 'Sequence') return;
+    if (draftSequenceMode !== 'Sequence') return;
     if (!canEditPpc) {
       toast.error('You do not have permission to reorder assignees.');
       return;
@@ -945,7 +985,7 @@ function EditIssueDetailsContent() {
     if (!targetId) return;
     const targetKey = targetId.toUpperCase();
     if (shouldAdd) {
-      if (String(issue?.RaisedPersonId || '').trim().toUpperCase() === targetKey) {
+      if (String(savedIssue?.RaisedPersonId || '').trim().toUpperCase() === targetKey) {
         toast.error('Raised person cannot be added as a responsible section head.');
         return;
       }
@@ -1125,7 +1165,7 @@ function EditIssueDetailsContent() {
       toast.error(isMyHandlerClosed || isWaitingSequenceTurn ? userClosedLockReason : 'Only the active assigned section head (after PPC submission) can update this status.');
       return false;
     }
-    const handlerIndex = assignedHeadIds.findIndex(
+    const handlerIndex = savedAssignedHeadIds.findIndex(
       (idVal) => idVal.toUpperCase() === empKey
     );
     const feedbackKey = `handlerStatus:${empKey}`;
@@ -1286,8 +1326,8 @@ function EditIssueDetailsContent() {
       </div>
       <div className="@container min-h-0 flex-1 space-y-2 overflow-y-auto p-2.5">
         <div className="grid grid-cols-2 gap-1.5">
-          <StatCard icon={ShieldCheck} label="Status" value={isClosed ? 'Closed' : issue.SubmissionStatus || 'Open'} />
-          <StatCard icon={CalendarDays} label="Target date" value={dateLabel(issue.ExpectedTargetDate)} />
+          <StatCard icon={ShieldCheck} label="Status" value={isClosed ? (isTerminalSubmission ? savedIssue.SubmissionStatus : savedIssue.TaskCompletionStatusByRaisedBy || 'Closed') : savedIssue.SubmissionStatus || 'Open'} />
+          <StatCard icon={CalendarDays} label="Target date" value={dateLabel(savedIssue.ExpectedTargetDate)} />
         </div>
         {!canEditDetails && !isAdmin && (
           <div className="flex items-start gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-1.5 text-[10px] text-amber-800 dark:text-amber-200">
@@ -1342,11 +1382,11 @@ function EditIssueDetailsContent() {
               lockedIds={isAdmin ? [] : originalHeadIds}
               allUsers={allUsers}
               handlers={handlers}
-              raisedPersonId={issue.RaisedPersonId || ''}
+              raisedPersonId={savedIssue.RaisedPersonId || ''}
               canAdd={canEditPpc}
               canRemove={isAdmin}
-              canReorder={canEditPpc && sequenceMode === 'Sequence'}
-              sequenceMode={sequenceMode}
+              canReorder={canEditPpc && draftSequenceMode === 'Sequence'}
+              sequenceMode={canEditPpc ? draftSequenceMode : savedSequenceMode}
               activeSequenceEmpId={activeSequenceEmpId}
               saving={saving === 'details' || saving === 'ppc'}
               onToggle={handleToggleAssignee}
@@ -1520,7 +1560,7 @@ function EditIssueDetailsContent() {
                   </div>
                 </div>
                 <div className="shrink-0 rounded-lg border border-border bg-background/70 p-2">
-                    {!canPostComment && <p className="mb-1.5 flex items-center gap-1 text-[10px] text-amber-700 dark:text-amber-300"><AlertTriangle className="size-3" />{ppcStatusLockReason || 'Work notes are unavailable for this issue.'}</p>}
+                    {!canPostComment && <p className="mb-1.5 flex items-center gap-1 text-[10px] text-amber-700 dark:text-amber-300"><AlertTriangle className="size-3" />{commentLockReason}</p>}
                     <textarea value={comment} onChange={(event) => setComment(event.target.value)} disabled={!canPostComment || postingComment || Boolean(commentLogId)} rows={2} placeholder="Write a comment or attach files…" className="w-full resize-y rounded-md border border-border bg-card p-2 text-[11px] outline-none focus:border-primary disabled:opacity-60" />
                     <input ref={commentFileRef} type="file" multiple className="hidden" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.gif,.webp,.bmp" disabled={!canPostComment || postingComment} onChange={(event) => selectFiles(event, setCommentFiles, true)} />
                     <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
@@ -1713,14 +1753,15 @@ function EditIssueDetailsContent() {
                 <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-violet-500/10 text-violet-600"><ClipboardCheck className="size-3.5" /></span><div><h2 className="text-xs font-bold">PPC Review</h2><p className="text-[10px] text-muted-foreground">Priority, target date, handler assignment, and submission state.</p></div></div>
                 {!canEditPpc && !isAdmin && <p className="flex items-center gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3 shrink-0" />{ppcLockReason}</p>}
                 <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">
-                  <Field label="Priority Category">{canEditPpc ? <Combobox className="h-7 text-[11px]" options={dropdowns.PriorityCategory || []} value={issue.PriorityCategory || ''} onChange={(value) => updateIssue('PriorityCategory', value)} /> : <ReadValue value={issue.PriorityCategory} />}</Field>
-                  <Field label="Expected Target Date">{canEditPpc ? <input type="date" value={dateValue(issue.ExpectedTargetDate)} onChange={(event) => { const target = event.target.value; setIssue((current) => ({ ...current, ExpectedTargetDate: target, TaskCompletionPeriod: periodBetween(target, current.ActualTaskCompletionDate) })); }} className={INPUT_CLASS} /> : <ReadValue value={dateLabel(issue.ExpectedTargetDate)} />}</Field>
-                  <Field label="Submission Status">{canEditPpc ? <Combobox className="h-7 text-[11px]" options={dropdowns.SubmissionStatus || []} value={issue.SubmissionStatus || ''} onChange={(value) => updateIssue('SubmissionStatus', value)} /> : <ReadValue value={issue.SubmissionStatus} />}</Field>
-                  <Field label="Submitted At"><ReadValue value={dateTimeLabel(issue.PpcSubmittedAt || issue.ppcsubmittedat)} /></Field>
+                  <Field label="Priority Category">{canEditPpc ? <Combobox className="h-7 text-[11px]" options={dropdowns.PriorityCategory || []} value={issue.PriorityCategory || ''} onChange={(value) => updateIssue('PriorityCategory', value)} /> : <ReadValue value={savedIssue.PriorityCategory} />}</Field>
+                  <Field label="Expected Target Date">{canEditPpc ? <input type="date" value={dateValue(issue.ExpectedTargetDate)} onChange={(event) => { const target = event.target.value; setIssue((current) => ({ ...current, ExpectedTargetDate: target, TaskCompletionPeriod: periodBetween(target, current.ActualTaskCompletionDate) })); }} className={INPUT_CLASS} /> : <ReadValue value={dateLabel(savedIssue.ExpectedTargetDate)} />}</Field>
+                  <Field label="Submission Status">{canEditPpc ? <Combobox className="h-7 text-[11px]" options={dropdowns.SubmissionStatus || []} value={issue.SubmissionStatus || ''} onChange={(value) => updateIssue('SubmissionStatus', value)} /> : <ReadValue value={savedIssue.SubmissionStatus} />}</Field>
+                  <Field label="Submitted At"><ReadValue value={dateTimeLabel(savedIssue.PpcSubmittedAt || savedIssue.ppcsubmittedat)} /></Field>
                   <Field label="Handler Execution Mode" wide>
                     <div className="flex flex-wrap items-center gap-2 pt-0.5">
                       {['Individual', 'Sequence'].map((mode) => {
-                        const isSelected = sequenceMode === mode;
+                        const activeMode = canEditPpc ? draftSequenceMode : savedSequenceMode;
+                        const isSelected = activeMode === mode;
                         return (
                           <button
                             key={mode}
@@ -1739,7 +1780,7 @@ function EditIssueDetailsContent() {
                         );
                       })}
                       <span className="text-[10px] text-muted-foreground">
-                        {sequenceMode === 'Sequence' ? 'Handlers work & close strictly in order (drag to reorder).' : 'All assigned handlers can work & close independently.'}
+                        {(canEditPpc ? draftSequenceMode : savedSequenceMode) === 'Sequence' ? 'Handlers work & close strictly in order (drag to reorder).' : 'All assigned handlers can work & close independently.'}
                       </span>
                     </div>
                   </Field>
@@ -1749,11 +1790,11 @@ function EditIssueDetailsContent() {
                   lockedIds={isAdmin ? [] : originalHeadIds}
                   allUsers={allUsers}
                   handlers={handlers}
-                  raisedPersonId={issue.RaisedPersonId || ''}
+                  raisedPersonId={savedIssue.RaisedPersonId || ''}
                   canAdd={canEditPpc}
                   canRemove={isAdmin}
-                  canReorder={canEditPpc && sequenceMode === 'Sequence'}
-                  sequenceMode={sequenceMode}
+                  canReorder={canEditPpc && draftSequenceMode === 'Sequence'}
+                  sequenceMode={canEditPpc ? draftSequenceMode : savedSequenceMode}
                   activeSequenceEmpId={activeSequenceEmpId}
                   saving={saving === 'ppc' || saving === 'details'}
                   onToggle={handleToggleAssignee}
@@ -1820,7 +1861,7 @@ function EditIssueDetailsContent() {
                           placeholder="Select PPC status"
                         />
                       )
-                      : <ReadValue value={issue.TaskCompletionStatusByPPC} />}
+                      : <ReadValue value={savedIssue.TaskCompletionStatusByPPC} />}
                   </Field>
                   <Field label="Raised By Status" hint={!canEditRaisedByStatus && !isClosed && !isRaisedByClosed ? 'Unlocks after PPC closes or terminates PPC Task Status.' : undefined}>
                     {canEditRaisedByStatus
@@ -1836,13 +1877,13 @@ function EditIssueDetailsContent() {
                           placeholder="Select final status"
                         />
                       )
-                      : <ReadValue value={issue.TaskCompletionStatusByRaisedBy} />}
+                      : <ReadValue value={savedIssue.TaskCompletionStatusByRaisedBy} />}
                   </Field>
                 </div>
                 <div className="space-y-2 border-t border-border/70 pt-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-[11px] font-bold">
-                      Handler completion status {sequenceMode === 'Sequence' ? '(Sequence)' : '(Individual)'}
+                      Handler completion status {savedSequenceMode === 'Sequence' ? '(Sequence)' : '(Individual)'}
                     </h3>
                     {!isHandlerUnlocked && !isAdmin && (
                       <span className="text-[10px] text-amber-700 dark:text-amber-300">
@@ -1850,19 +1891,19 @@ function EditIssueDetailsContent() {
                       </span>
                     )}
                   </div>
-                  {assignedHeadIds.length ? <div className="grid grid-cols-1 gap-1.5 @lg:grid-cols-2 @4xl:grid-cols-3">{assignedHeadIds.map((employeeId, idx) => {
+                  {savedAssignedHeadIds.length ? <div className="grid grid-cols-1 gap-1.5 @lg:grid-cols-2 @4xl:grid-cols-3">{savedAssignedHeadIds.map((employeeId, idx) => {
                     const empKey = String(employeeId).trim().toUpperCase();
                     const handler = handlers.find((item) => String(item.HandlerEmpId || '').trim().toUpperCase() === empKey) || { HandlerEmpId: employeeId, HandlerName: headName(employeeId), Status: 'Open' };
                     const empDraft = handlerStatusDrafts[empKey] ?? handler.Status ?? 'Open';
                     const isSelf = empKey === currentEmpId.toUpperCase();
                     const isClosedSelf = isDoneTaskStatus(handler.Status);
-                    const isTurn = sequenceMode !== 'Sequence' || (activeSequenceEmpId && activeSequenceEmpId.toUpperCase() === empKey);
+                    const isTurn = savedSequenceMode !== 'Sequence' || (activeSequenceEmpId && activeSequenceEmpId.toUpperCase() === empKey);
                     const canUpdate = isAdmin || (isHandlerUnlocked && !isClosed && isSelf && !isClosedSelf && isTurn);
                     return (
                       <div key={employeeId} className="rounded-md border border-border/70 bg-background/60 p-2">
                         <div className="mb-1.5 flex items-center justify-between gap-1.5">
                           <span className="min-w-0 truncate text-[11px] font-semibold">
-                            {sequenceMode === 'Sequence' ? `${idx + 1}. ` : ''}{headName(employeeId)}
+                            {savedSequenceMode === 'Sequence' ? `${idx + 1}. ` : ''}{headName(employeeId)}
                           </span>
                           <span className="rounded-full bg-muted px-1.5 py-0.2 text-[9px]">{handler.Status || 'Open'}</span>
                         </div>
@@ -1880,7 +1921,7 @@ function EditIssueDetailsContent() {
                           />
                         ) : (
                           <p className="text-[10px] text-muted-foreground">
-                            {isSelf && isClosedSelf ? handler.Status : isSelf && sequenceMode === 'Sequence' && isHandlerUnlocked && !isTurn ? 'Waiting in sequence' : employeeId}
+                            {isSelf && isClosedSelf ? handler.Status : isSelf && savedSequenceMode === 'Sequence' && isHandlerUnlocked && !isTurn ? 'Waiting in sequence' : employeeId}
                           </p>
                         )}
                       </div>
@@ -1939,15 +1980,15 @@ function EditIssueDetailsContent() {
               <section className="space-y-2.5">
                 <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-600"><Info className="size-3.5" /></span><div><h2 className="text-xs font-bold">Issue Summary & Audit Details</h2><p className="text-[10px] text-muted-foreground">Current state and audit metadata.</p></div></div>
                 <div className="grid grid-cols-1 gap-1.5 @lg:grid-cols-2 @4xl:grid-cols-3">
-                  <StatCard icon={Users} label="Assigned heads" value={assignedHeadIds.length} />
+                  <StatCard icon={Users} label="Assigned heads" value={savedAssignedHeadIds.length} />
                   <StatCard icon={Activity} label="History entries" value={logs.length} />
                   <StatCard icon={Paperclip} label="Attachments" value={attachments.length} />
-                  <StatCard icon={CheckCircle2} label="Handler statuses completed" value={`${handlers.filter((item) => isDoneTaskStatus(item.Status)).length}/${assignedHeadIds.length}`} />
-                  <StatCard icon={CalendarDays} label="Expected target" value={dateLabel(issue.ExpectedTargetDate)} />
-                  <StatCard icon={ShieldCheck} label="PPC status" value={issue.SubmissionStatus || '—'} />
+                  <StatCard icon={CheckCircle2} label="Handler statuses completed" value={`${handlers.filter((item) => isDoneTaskStatus(item.Status)).length}/${savedAssignedHeadIds.length}`} />
+                  <StatCard icon={CalendarDays} label="Expected target" value={dateLabel(savedIssue.ExpectedTargetDate)} />
+                  <StatCard icon={ShieldCheck} label="PPC status" value={savedIssue.SubmissionStatus || '—'} />
                 </div>
                 <dl className="grid grid-cols-1 gap-1.5 rounded-lg border border-border/70 bg-background/60 p-2.5 @lg:grid-cols-2 @4xl:grid-cols-3">
-                  {[['Internal ID', issue.Id], ['Serial No.', issue.SNo], ['Created by', issue.CreatedBy], ['Created at', dateTimeLabel(issue.CreatedAt)], ['Updated by', issue.UpdatedBy], ['Updated at', dateTimeLabel(issue.UpdatedAt)]].map(([label, value]) => <div key={label} className="border-b border-border/50 py-1"><dt className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt><dd className="mt-0.5 break-words text-[11px]">{value || '—'}</dd></div>)}
+                  {[['Internal ID', savedIssue.Id], ['Serial No.', savedIssue.SNo], ['Created by', savedIssue.CreatedBy], ['Created at', dateTimeLabel(savedIssue.CreatedAt)], ['Updated by', savedIssue.UpdatedBy], ['Updated at', dateTimeLabel(savedIssue.UpdatedAt)]].map(([label, value]) => <div key={label} className="border-b border-border/50 py-1"><dt className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt><dd className="mt-0.5 break-words text-[11px]">{value || '—'}</dd></div>)}
                 </dl>
               </section>
             )}

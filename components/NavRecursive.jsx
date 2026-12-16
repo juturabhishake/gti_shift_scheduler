@@ -26,6 +26,24 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
+export function resolveNavPathname(pathname, searchParams) {
+  if (!pathname) return pathname;
+  if (
+    pathname === "/mg_major_issues/details" ||
+    pathname.startsWith("/mg_major_issues/details/") ||
+    pathname === "/mg_major_issues/editissuedetails" ||
+    pathname.startsWith("/mg_major_issues/editissuedetails/")
+  ) {
+    const back = searchParams?.get?.("back");
+    const from = searchParams?.get?.("from");
+    if (back === "history" || from === "history") {
+      return "/mg_major_issues/history";
+    }
+    return "/mg_major_issues/view";
+  }
+  return pathname;
+}
+
 export function isInActiveTree(pathname, item) {
   if (item.url && item.url !== "#" && (pathname === item.url || pathname.startsWith(item.url + "/"))) {
     return true;
@@ -45,6 +63,12 @@ function ExpandedItem({ item, pathname, onNavigate }) {
   const active = isActive(pathname, item);
   const activeInTree = hasChildren && isInActiveTree(pathname, item);
   const [open, setOpen] = useState(activeInTree);
+  const [prevActiveInTree, setPrevActiveInTree] = useState(activeInTree);
+
+  if (activeInTree !== prevActiveInTree) {
+    setPrevActiveInTree(activeInTree);
+    if (activeInTree) setOpen(true);
+  }
 
   if (!hasChildren) {
     return (
