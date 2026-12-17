@@ -116,6 +116,7 @@ export default function HistoryPage() {
   }, [currentEmpId, isPPC, isAdmin]);
 
   const handleDateRangeChange = useCallback((nextRange) => {
+    if (!nextRange?.from) return;
     setLoading(true);
     setDateRange(nextRange);
   }, []);

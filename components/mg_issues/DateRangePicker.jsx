@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Calendar as CalendarIcon, X, ChevronDown, Check } from 'lucide-react';
+import { Calendar as CalendarIcon, ChevronDown, Check } from 'lucide-react';
 import { format, setMonth as setFnsMonth, setYear as setFnsYear } from 'date-fns';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
@@ -15,7 +15,7 @@ const MONTH_NAMES = [
 export default function DateRangePicker({ dateRange, setDateRange, className = '' }) {
   const [open, setOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
-  const [currentMonth, setCurrentMonth] = useState(new Date());
+  const [currentMonth, setCurrentMonth] = useState(() => dateRange?.from || new Date());
 
   const [yearInput, setYearInput] = useState('');
   const [monthDropdownOpen, setMonthDropdownOpen] = useState(false);
@@ -80,19 +80,6 @@ export default function DateRangePicker({ dateRange, setDateRange, className = '
         >
           <CalendarIcon className="size-4 shrink-0 text-primary" />
           <span className="truncate">{displayLabel}</span>
-          {dateRange?.from && (
-            <span
-              role="button"
-              tabIndex={0}
-              onClick={(e) => {
-                e.stopPropagation();
-                setDateRange({ from: undefined, to: undefined });
-              }}
-              className="ml-1 rounded-full p-0.5 hover:bg-primary/30"
-            >
-              <X className="size-3.5" />
-            </span>
-          )}
         </button>
       </PopoverTrigger>
 
@@ -149,23 +136,15 @@ export default function DateRangePicker({ dateRange, setDateRange, className = '
                 placeholder="Year"
               />
             </div>
-
-            {dateRange?.from && (
-              <button
-                type="button"
-                onClick={() => setDateRange({ from: undefined, to: undefined })}
-                className="ml-1 text-[11px] font-semibold text-primary hover:underline"
-              >
-                Clear
-              </button>
-            )}
           </div>
         </div>
 
         <Calendar
           mode="range"
           selected={dateRange}
-          onSelect={setDateRange}
+          onSelect={(nextRange) => {
+            if (nextRange?.from) setDateRange(nextRange);
+          }}
           month={currentMonth}
           onMonthChange={setCurrentMonth}
           numberOfMonths={isMobile ? 1 : 2}

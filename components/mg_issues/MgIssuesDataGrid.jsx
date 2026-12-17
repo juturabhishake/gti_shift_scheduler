@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
-import { format, startOfYear, endOfDay } from 'date-fns';
+import { format, startOfMonth, endOfMonth } from 'date-fns';
 import {
   Search,
   RotateCcw,
@@ -44,9 +44,10 @@ function formatDateValue(val) {
 }
 
 export function getDefaultIssueDateRange() {
+  const now = new Date();
   return {
-    from: startOfYear(new Date()),
-    to: endOfDay(new Date()),
+    from: startOfMonth(now),
+    to: endOfMonth(now),
   };
 }
 

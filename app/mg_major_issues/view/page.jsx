@@ -61,6 +61,7 @@ export default function ViewPage() {
   }, []);
 
   const handleDateRangeChange = useCallback((nextRange) => {
+    if (!nextRange?.from) return;
     setLoading(true);
     setDateRange(nextRange);
   }, []);
