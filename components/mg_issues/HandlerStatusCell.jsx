@@ -8,9 +8,9 @@ export default function HandlerStatusCell({ row, allUsers = [] }) {
   const handlers = Array.isArray(row.HandlerStatuses) ? row.HandlerStatuses : [];
   const [popup, setPopup] = useState(null);
   const closeTimer = useRef(null);
-  const closedCount = handlers.filter(
-    (handler) => String(handler.Status).trim().toUpperCase() === 'CLOSED'
-  ).length;
+  const isDone = (status) => ['CLOSED', 'TERMINATED', 'TERMINATE'].includes(String(status || '').trim().toUpperCase());
+  const closedCount = handlers.filter((handler) => isDone(handler.Status)).length;
+  const anyTerminated = handlers.some((handler) => String(handler.Status || '').trim().toUpperCase().includes('TERMINAT'));
 
   useEffect(() => () => clearTimeout(closeTimer.current), []);
 
@@ -64,21 +64,29 @@ export default function HandlerStatusCell({ row, allUsers = [] }) {
       : '—';
   }
 
-  const status = closedCount === handlers.length ? 'Closed' : 'Pending';
+  const status = closedCount === handlers.length
+    ? (anyTerminated ? 'Terminated' : 'Closed')
+    : 'Pending';
 
   return (
     <>
       <span
         role="button"
         tabIndex={0}
-        aria-label={`Handler tasks: ${handlers.length} assigned, ${closedCount} closed`}
+        aria-label={`Handler tasks: ${handlers.length} assigned, ${closedCount} completed`}
         onMouseEnter={showPopup}
         onMouseLeave={scheduleClose}
         onFocus={showPopup}
         onBlur={scheduleClose}
         className="inline-flex cursor-help items-center gap-1 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
-        <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${status === 'Closed' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'}`}>
+        <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${
+          status === 'Closed'
+            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
+            : status === 'Terminated'
+              ? 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300'
+              : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+        }`}>
           {status}
         </span>
         <span className="text-[10px] text-muted-foreground">
@@ -101,7 +109,10 @@ export default function HandlerStatusCell({ row, allUsers = [] }) {
           </div>
           <div className="overflow-y-auto p-1" style={{ height: popup.listHeight }}>
             {popup.handlers.map((handler) => {
-              const isClosed = String(handler.Status).trim().toUpperCase() === 'CLOSED';
+              const stUpper = String(handler.Status || '').trim().toUpperCase();
+              const isClosed = stUpper === 'CLOSED';
+              const isTerm = stUpper.includes('TERMINAT');
+              const exp = handler.ExpectedTargetDate ? String(handler.ExpectedTargetDate).split('T')[0] : '';
               return (
                 <div
                   key={handler.HandlerEmpId}
@@ -111,9 +122,16 @@ export default function HandlerStatusCell({ row, allUsers = [] }) {
                     <div className="truncate text-[11px] leading-4 font-medium">{handler.HandlerName}</div>
                     <div className="truncate text-[10px] leading-3 text-muted-foreground">
                       {handler.Department || handler.HandlerEmpId}
+                      {exp ? ` · Exp: ${exp}` : ''}
                     </div>
                   </div>
-                  <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${isClosed ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'}`}>
+                  <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${
+                    isClosed
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
+                      : isTerm
+                        ? 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300'
+                        : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+                  }`}>
                     {handler.Status}
                   </span>
                 </div>

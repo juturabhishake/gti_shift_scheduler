@@ -534,8 +534,30 @@ function IssueFormContent() {
   const [sec2, setSec2] = useState({ ...EMPTY_SECTION_2 });
   const [sec3, setSec3] = useState({ ...EMPTY_SECTION_3 });
 
-  const raisedPersonId = sec1.RaisedPersonId || (!isEditMode && !recordId ? raisedByEmployeeId : '');
-  const raisedPersonName = sec1.RaisedPersonName || (!isEditMode && !recordId ? raisedByName : '');
+  const defaultRaisedUser = allUsers.find(
+    (u) => String(u.EmployeeId || '').trim().toUpperCase() === String(raisedByEmployeeId || '').trim().toUpperCase()
+  );
+  const defaultRaisedEmpId = defaultRaisedUser ? String(defaultRaisedUser.EmployeeId) : String(raisedByEmployeeId || '');
+  const defaultRaisedName = defaultRaisedUser?.Username || defaultRaisedUser?.FullName || raisedByName || '';
+
+  const defaultRaisedInitRef = useRef(false);
+  useEffect(() => {
+    if (isEditMode || recordId > 0 || !defaultRaisedEmpId) return;
+    if (defaultRaisedInitRef.current) return;
+    if (allUsers.length > 0) defaultRaisedInitRef.current = true;
+    setSec1((current) => ({
+      ...current,
+      RaisedPersonId: current.RaisedPersonId
+        ? (allUsers.length > 0 && String(current.RaisedPersonId).trim().toUpperCase() === defaultRaisedEmpId.toUpperCase()
+            ? defaultRaisedEmpId
+            : current.RaisedPersonId)
+        : defaultRaisedEmpId,
+      RaisedPersonName: current.RaisedPersonName || defaultRaisedName,
+    }));
+  }, [allUsers.length, defaultRaisedEmpId, defaultRaisedName, isEditMode, recordId]);
+
+  const raisedPersonId = sec1.RaisedPersonId;
+  const raisedPersonName = sec1.RaisedPersonName;
 
   const [activeTab, setActiveTab] = useState('ppc');
 
@@ -834,47 +856,54 @@ function IssueFormContent() {
     };
   }, [idParam, issueNumberParam, returnToPath, router]);
 
+  const nextNumberReqRef = useRef(0);
+
+  async function fetchNextIssueNumber(targetDate = '') {
+    const reqId = ++nextNumberReqRef.current;
+    setIssueNumberLoading(true);
+    setIssueNumberError('');
+    try {
+      const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(String(targetDate || '').trim())
+        ? String(targetDate).trim()
+        : '';
+      const url = cleanDate
+        ? `/api/issues/next-number?dateRaised=${encodeURIComponent(cleanDate)}`
+        : '/api/issues/next-number';
+      const response = await fetch(url);
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result?.error || 'Failed to generate issue number.');
+      }
+      if (!result?.issueNumber || !result?.dateRaised || !Number.isSafeInteger(Number(result.sNo))) {
+        throw new Error('Issue number service returned invalid data.');
+      }
+      if (reqId !== nextNumberReqRef.current) return;
+
+      setSec1((current) => ({
+        ...current,
+        IssueNumber: String(result.issueNumber),
+        DateRaised: String(result.dateRaised),
+      }));
+      setMetaStats((current) => ({ ...current, SNo: Number(result.sNo) }));
+    } catch (error) {
+      if (reqId === nextNumberReqRef.current) {
+        setIssueNumberError(error.message || 'Failed to generate issue number.');
+        toast.error(error.message || 'Failed to generate issue number.');
+      }
+    } finally {
+      if (reqId === nextNumberReqRef.current) setIssueNumberLoading(false);
+    }
+  }
+
   useEffect(() => {
     if (isEditMode || isAccessLoading || !hasAccess) return;
-
     let cancelled = false;
-
-    async function loadNextIssueNumber() {
-      try {
-        const response = await fetch('/api/issues/next-number');
-        const result = await response.json();
-        if (!response.ok) {
-          throw new Error(result?.error || 'Failed to generate issue number.');
-        }
-        if (!result?.issueNumber || !result?.dateRaised || !Number.isSafeInteger(Number(result.sNo))) {
-          throw new Error('Issue number service returned invalid data.');
-        }
-        if (cancelled) return;
-
-        setSec1((current) => ({
-          ...current,
-          IssueNumber: String(result.issueNumber),
-          DateRaised: String(result.dateRaised),
-        }));
-        setMetaStats((current) => ({ ...current, SNo: Number(result.sNo) }));
-      } catch (error) {
-        if (!cancelled) {
-          setIssueNumberError(error.message || 'Failed to generate issue number.');
-          toast.error(error.message || 'Failed to generate issue number.');
-        }
-      } finally {
-        if (!cancelled) setIssueNumberLoading(false);
-      }
-    }
-
     Promise.resolve().then(() => {
-      if (cancelled) return;
-      setIssueNumberLoading(true);
-      setIssueNumberError('');
-      loadNextIssueNumber();
+      if (!cancelled) fetchNextIssueNumber();
     });
     return () => {
       cancelled = true;
+      nextNumberReqRef.current += 1;
     };
   }, [hasAccess, isAccessLoading, isEditMode]);
 
@@ -1113,18 +1142,22 @@ function IssueFormContent() {
       ['First Level Contact', section1Payload.FirstLevelInformedId],
     ];
 
+    if (recordId > 0 && loadingAttachments) {
+      toast.error('Please wait while existing attachments load.');
+      return;
+    }
+
     const missing = required
       .filter(([, val]) => !val || String(val).trim() === '')
       .map(([name]) => name);
 
+    if (!recordId && pendingFormFiles.length === 0) {
+      missing.push('Issue Details Attachment');
+    }
+
     if (missing.length > 0) {
       setValError1(`Missing required fields: ${missing.join(', ')}`);
       toast.error(`Please fill all required fields (${missing.length} missing)`);
-      return;
-    }
-
-    if (recordId > 0 && loadingAttachments) {
-      toast.error('Please wait while existing attachments load.');
       return;
     }
 
@@ -1620,27 +1653,31 @@ function IssueFormContent() {
         lockReason={lockReasonSection1}
         onSave={handleSaveSection1}
         onReset={recordId > 0 && !isAdmin ? undefined : () => {
-          setSec1((current) => recordId
-            ? {
-                ...EMPTY_SECTION_1,
-                IssueNumber: current.IssueNumber,
-                DateRaised: current.DateRaised,
-                TimeRaised: current.TimeRaised,
-                RaisedPersonId: current.RaisedPersonId,
-                RaisedPersonName: current.RaisedPersonName,
-              }
-            : {
-                ...EMPTY_SECTION_1,
-                IssueNumber: current.IssueNumber,
-                DateRaised: current.DateRaised,
-                TimeRaised: current.TimeRaised,
-                ...(!isAdmin ? {
-                  ResponsibleSectionHeadId: current.ResponsibleSectionHeadId,
-                  ResponsibleSectionHeadName: current.ResponsibleSectionHeadName,
-                } : {}),
-                RaisedPersonId: raisedByEmployeeId,
-                RaisedPersonName: raisedByName,
-              });
+          if (recordId) {
+            setSec1((current) => ({
+              ...EMPTY_SECTION_1,
+              IssueNumber: current.IssueNumber,
+              DateRaised: current.DateRaised,
+              TimeRaised: current.TimeRaised,
+              RaisedPersonId: current.RaisedPersonId,
+              RaisedPersonName: current.RaisedPersonName,
+            }));
+          } else {
+            const istNow = getCurrentISTDateTime();
+            setSec1((current) => ({
+              ...EMPTY_SECTION_1,
+              ...istNow,
+              IssueNumber: current.IssueNumber,
+              ...(!isAdmin ? {
+                ResponsibleSectionHeadId: current.ResponsibleSectionHeadId,
+                ResponsibleSectionHeadName: current.ResponsibleSectionHeadName,
+              } : {}),
+              RaisedPersonId: defaultRaisedEmpId,
+              RaisedPersonName: defaultRaisedName,
+            }));
+            fetchNextIssueNumber(istNow.DateRaised);
+            setPendingFormFiles([]);
+          }
           setValError1('');
         }}
         saveState={saveState1}
@@ -1667,8 +1704,15 @@ function IssueFormContent() {
               id="DateRaised"
               type="date"
               value={sec1.DateRaised}
-              disabled
-              className={inputCls(true)}
+              disabled={adminOnlyFieldsDisabled}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSec1((p) => ({ ...p, DateRaised: val }));
+                if (!recordId && /^\d{4}-\d{2}-\d{2}$/.test(val)) {
+                  fetchNextIssueNumber(val);
+                }
+              }}
+              className={inputCls(adminOnlyFieldsDisabled)}
             />
           </div>
 
@@ -1707,17 +1751,23 @@ function IssueFormContent() {
 
           <div>
             <FieldLabel htmlFor="RaisedPerson">Raised Person</FieldLabel>
-            <input
-              id="RaisedPerson"
-              type="text"
+            <Combobox
+              options={userOptions}
               value={
-                raisedPersonName && raisedPersonId
-                  ? `${raisedPersonName} (${raisedPersonId})`
-                  : raisedPersonName || raisedPersonId
+                userOptions.find(
+                  (u) => String(u.value).trim().toUpperCase() === String(raisedPersonId || '').trim().toUpperCase()
+                )?.value || raisedPersonId
               }
-              disabled
-              placeholder="Signed-in user"
-              className={inputCls(true)}
+              onChange={(val) => {
+                const u = allUsers.find((x) => String(x.EmployeeId) === String(val));
+                setSec1((p) => ({
+                  ...p,
+                  RaisedPersonId: val,
+                  RaisedPersonName: u?.Username || u?.FullName || '',
+                }));
+              }}
+              placeholder="Select Raised Person"
+              disabled={adminOnlyFieldsDisabled}
             />
           </div>
 
@@ -1805,11 +1855,15 @@ function IssueFormContent() {
           </div>
 
           <div className="md:col-span-2">
-            <FieldLabel htmlFor="issueDetailAttachments" required={false}>Issue Details Attachments (Optional)</FieldLabel>
+            <FieldLabel htmlFor="issueDetailAttachments" required={!recordId}>
+              {!recordId ? 'Issue Details Attachment' : 'Issue Details Attachments (Optional)'}
+            </FieldLabel>
             <div className="rounded-lg border border-border/70 bg-background/50 p-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[11px] text-muted-foreground">
-                  Optional supporting files. Select one file at a time, up to 20MB.
+                  {!recordId
+                    ? 'At least one supporting file is required. Select one file at a time, up to 20MB.'
+                    : 'Optional supporting files. Select one file at a time, up to 20MB.'}
                 </p>
                 <button
                   type="button"
@@ -1859,7 +1913,11 @@ function IssueFormContent() {
                   ))}
                 </ul>
               ) : (
-                <p className="mt-2 text-[11px] text-muted-foreground">No issue details attachment selected (optional).</p>
+                <p className="mt-2 text-[11px] text-muted-foreground">
+                  {!recordId
+                    ? 'No issue details attachment selected (at least one required).'
+                    : 'No issue details attachment selected (optional).'}
+                </p>
               )}
             </div>
           </div>

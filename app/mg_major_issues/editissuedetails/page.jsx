@@ -11,12 +11,15 @@ import {
   ArrowLeft,
   CalendarDays,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCheck,
   Clock3,
   FileText,
   History,
   Info,
   Loader2,
+  Maximize2,
   MessageSquare,
   Paperclip,
   Plus,
@@ -46,6 +49,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import {
+  extractUploaderEmpId,
+  formatBadgeDateTime,
   getAttachmentStage,
   isImageAttachment,
   sortAttachmentsByStage,
@@ -54,9 +59,9 @@ import {
 const TABS = [
   { id: 'activity', label: 'Activity', icon: Activity },
   { id: 'ppc', label: 'PPC Review', icon: ClipboardCheck },
+  { id: 'taskStatus', label: 'Task Status', icon: CheckCircle2 },
   { id: 'handler', label: 'Handler', icon: Wrench },
   { id: 'attachments', label: 'Attachments', icon: Paperclip },
-  { id: 'taskStatus', label: 'Task Status', icon: CheckCircle2 },
   { id: 'stats', label: 'Stats', icon: Info },
 ];
 
@@ -474,6 +479,8 @@ function EditIssueDetailsContent() {
   const [ppcTaskStatusDraft, setPpcTaskStatusDraft] = useState('');
   const [raisedByStatusDraft, setRaisedByStatusDraft] = useState('');
   const [handlerStatusDrafts, setHandlerStatusDrafts] = useState({});
+  const [handlerTargetDatesDraft, setHandlerTargetDatesDraft] = useState({});
+  const [handlerGivenTargetsDraft, setHandlerGivenTargetsDraft] = useState({});
   const [confirmTaskStatus, setConfirmTaskStatus] = useState(null);
   const layoutRef = useRef(null);
   const commentFileRef = useRef(null);
@@ -535,11 +542,19 @@ function EditIssueDetailsContent() {
         setPpcTaskStatusDraft(normalized.TaskCompletionStatusByPPC || '');
         setRaisedByStatusDraft(normalized.TaskCompletionStatusByRaisedBy || '');
         const initialHandlerDrafts = {};
+        const initialTargetDrafts = {};
+        const initialGivenDrafts = {};
         (Array.isArray(handlerData) ? handlerData : []).forEach((item) => {
           const empKey = String(item.HandlerEmpId || '').trim().toUpperCase();
-          if (empKey) initialHandlerDrafts[empKey] = item.Status || 'Open';
+          if (empKey) {
+            initialHandlerDrafts[empKey] = item.Status || 'Open';
+            initialTargetDrafts[empKey] = dateValue(item.ExpectedTargetDate || normalized.ExpectedTargetDate);
+            initialGivenDrafts[empKey] = dateValue(item.HandlerGivenTarget || normalized.HandlerGivenTarget);
+          }
         });
         setHandlerStatusDrafts(initialHandlerDrafts);
+        setHandlerTargetDatesDraft(initialTargetDrafts);
+        setHandlerGivenTargetsDraft(initialGivenDrafts);
         setAttachments(Array.isArray(attachmentData) ? attachmentData : []);
         setLogs(Array.isArray(logData) ? logData : []);
         setHandlers(Array.isArray(handlerData) ? handlerData : []);
@@ -749,9 +764,17 @@ function EditIssueDetailsContent() {
     [groupedLogs, logFilter]
   );
   const sortedAttachments = useMemo(
-    () => sortAttachmentsByStage(attachments),
-    [attachments]
+    () => sortAttachmentsByStage(attachments, savedAssignedHeadIds),
+    [attachments, savedAssignedHeadIds]
   );
+  const savedHandlerTargetDates = useMemo(() => {
+    const map = {};
+    handlers.forEach((item) => {
+      const empKey = String(item.HandlerEmpId || '').trim().toUpperCase();
+      if (empKey && item.ExpectedTargetDate) map[empKey] = dateValue(item.ExpectedTargetDate);
+    });
+    return map;
+  }, [handlers]);
   const formAttachments = useMemo(
     () => sortedAttachments.filter((item) => String(item.Tab || '').toUpperCase() === 'FORM'),
     [sortedAttachments]
@@ -865,21 +888,27 @@ function EditIssueDetailsContent() {
     }
   }
 
-  async function syncHandlerOrders(orderedIds) {
-    if (!issue?.Id || !orderedIds?.length) return;
-    await fetch('/api/issues/handler-status', {
+  async function syncHandlerOrders(orderedIds, targetDateMap = handlerTargetDatesDraft) {
+    const targetIssueId = savedIssue?.Id || issue?.Id;
+    if (!targetIssueId || !orderedIds?.length) return [];
+    const response = await fetch('/api/issues/handler-status', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        issueId: issue.Id,
+        issueId: targetIssueId,
         issueNumber,
+        userTag: getUserTag(),
         orders: orderedIds.map((empId, index) => ({
           handlerEmpId: empId,
           handlerName: headName(empId),
           order: index + 1,
+          expectedTargetDate: targetDateMap[String(empId || '').trim().toUpperCase()] || null,
         })),
       }),
-    }).catch(() => {});
+    }).catch(() => null);
+    if (!response || !response.ok) return [];
+    const result = await response.json().catch(() => ({}));
+    return Array.isArray(result.data) ? result.data : [];
   }
 
   function resolveAllowedHeadIds(selectedIds) {
@@ -914,8 +943,9 @@ function EditIssueDetailsContent() {
       ['IssueNumber', 'DateRaised', 'TimeRaised', 'RaisedSection', 'SubSection', 'RaisedPersonId', 'TypeOfRequest', 'Description', 'EffectsOn', 'ResponsibleSection', 'FirstLevelInformedId']
     );
     if (saved) {
-      if (canEditPpc && orderedAllowedIds.length) await syncHandlerOrders(orderedAllowedIds);
-      if (!isAdmin) setOriginalHeadIds((current) => Array.from(new Set([...current, ...orderedAllowedIds])));
+      if (canEditPpc && orderedAllowedIds.length) {
+        await syncHandlerOrders(orderedAllowedIds, handlerTargetDatesDraft);
+      }
       await refreshHistory().catch(() => {});
     }
   }
@@ -931,27 +961,49 @@ function EditIssueDetailsContent() {
       toast.error('Please assign at least one Responsible Section Head before submitting.');
       return;
     }
+    if (subKey === 'submitted') {
+      const missingDates = orderedAllowedIds.filter(
+        (empId) => !String(handlerTargetDatesDraft[String(empId || '').trim().toUpperCase()] || '').trim()
+      );
+      if (missingDates.length > 0) {
+        toast.error(`Please select an Expected Target Date for: ${missingDates.map(headName).join(', ')}`);
+        return;
+      }
+    }
     if ((subKey === 'solved' || subKey === 'terminated') && orderedAllowedIds.length > 0) {
       toast.error(`Remove all assigned handlers before setting Submission Status to ${issue.SubmissionStatus}.`);
       return;
     }
+    const assignedDates = orderedAllowedIds
+      .map((empId) => String(handlerTargetDatesDraft[String(empId || '').trim().toUpperCase()] || '').trim())
+      .filter(Boolean)
+      .sort();
+    const summaryExpectedDate = assignedDates.length
+      ? assignedDates[assignedDates.length - 1]
+      : dateValue(savedIssue.ExpectedTargetDate);
     const selectedNames = orderedAllowedIds.map(headName).join(', ');
     const saved = await saveFields(
       'ppc',
       {
         PriorityCategory: issue.PriorityCategory,
-        ExpectedTargetDate: dateValue(issue.ExpectedTargetDate),
+        ExpectedTargetDate: summaryExpectedDate,
         SubmissionStatus: issue.SubmissionStatus,
         ResponsibleSectionHeadId: orderedAllowedIds.join(', '),
         ResponsibleSectionHeadName: selectedNames,
         HandlerSequenceMode: draftSequenceMode,
       },
       'PPC review saved.',
-      ['PriorityCategory', 'ExpectedTargetDate', 'SubmissionStatus']
+      ['PriorityCategory', 'SubmissionStatus']
     );
     if (saved) {
       if (orderedAllowedIds.length) {
-        await syncHandlerOrders(orderedAllowedIds);
+        const synced = await syncHandlerOrders(orderedAllowedIds, handlerTargetDatesDraft);
+        synced.forEach((item) => {
+          const empKey = String(item.HandlerEmpId || '').trim().toUpperCase();
+          if (empKey && item.ExpectedTargetDate) {
+            setHandlerTargetDatesDraft((curr) => ({ ...curr, [empKey]: dateValue(item.ExpectedTargetDate) }));
+          }
+        });
         await refreshHistory().catch(() => {});
       }
     }
@@ -1099,7 +1151,7 @@ function EditIssueDetailsContent() {
       (attTab === 'PPC' && canEditPpc) ||
       (attTab === 'HANDLER' && canEditHandler) ||
       (attTab === 'TASK_PPC' && canEditPpcTaskStatus) ||
-      (attTab === 'TASK_HANDLER' && canEditHandler) ||
+      (attTab === 'TASK_HANDLER' && canEditHandler && (!currentEmpId || extractUploaderEmpId(attachment?.CreatedBy) === currentEmpId.toUpperCase() || Number(attachment?.External_Id) === Number(myHandlerRecord?.Id))) ||
       ((attTab === 'ATTACHMENT' || attTab === 'LOGS') && canUploadAttachments);
     if (!canDeleteThis || !window.confirm(`Delete "${attachment.FileName}"?`)) return;
     setDeletingId(attachment.Id);
@@ -1158,7 +1210,33 @@ function EditIssueDetailsContent() {
     }
   }
 
-  async function saveHandlerStatus(handler, status) {
+  async function uploadHandlerVerificationFiles(files, handler, allowed) {
+    if (!files?.length) return;
+    if (!allowed) {
+      toast.error(handlerLockReason || 'You do not have permission to attach verification files here.');
+      return;
+    }
+    setUploading(true);
+    try {
+      let targetExternalId = handler?.Id ? Number(handler.Id) : null;
+      if (!targetExternalId) {
+        const synced = await syncHandlerOrders(savedAssignedHeadIds, handlerTargetDatesDraft);
+        const match = synced.find(
+          (item) => String(item.HandlerEmpId || '').trim().toUpperCase() === String(handler?.HandlerEmpId || '').trim().toUpperCase()
+        );
+        targetExternalId = match?.Id ? Number(match.Id) : Number(savedIssue?.Id || issue.Id);
+      }
+      for (const file of files) await uploadFile(file, 'TASK_HANDLER', targetExternalId);
+      await refreshHistory();
+      toast.success('Verification files uploaded.');
+    } catch (uploadError) {
+      toast.error(uploadError.message || 'Unable to upload verification files.');
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function saveHandlerStatus(handler, status, givenTargetDate = '') {
     if (saving) return false;
     const empKey = String(handler?.HandlerEmpId || '').trim().toUpperCase();
     if (!isAdmin && (!isHandlerUnlocked || isClosed || isMyHandlerClosed || !isHandlerTurn || empKey !== currentEmpId.toUpperCase())) {
@@ -1168,6 +1246,7 @@ function EditIssueDetailsContent() {
     const handlerIndex = savedAssignedHeadIds.findIndex(
       (idVal) => idVal.toUpperCase() === empKey
     );
+    const effectiveGivenTarget = String(givenTargetDate || handlerGivenTargetsDraft[empKey] || dateValue(handler?.HandlerGivenTarget) || '').trim();
     const feedbackKey = `handlerStatus:${empKey}`;
     setSaving(feedbackKey);
     setSaveFeedbackFor(feedbackKey, 'loading');
@@ -1176,21 +1255,25 @@ function EditIssueDetailsContent() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          issueId: issue.Id,
+          issueId: savedIssue?.Id || issue.Id,
           issueNumber,
           handlerEmpId: handler.HandlerEmpId,
           handlerName: handler.HandlerName || headName(handler.HandlerEmpId),
           status,
           handlerOrder: handlerIndex >= 0 ? handlerIndex + 1 : null,
+          handlerGivenTarget: effectiveGivenTarget || null,
           userTag: getUserTag(),
         }),
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'Unable to update handler status.');
       setHandlerStatusDrafts((current) => ({ ...current, [empKey]: status }));
+      if (effectiveGivenTarget) {
+        setHandlerGivenTargetsDraft((current) => ({ ...current, [empKey]: effectiveGivenTarget }));
+      }
       setSaveFeedbackFor(feedbackKey, 'success');
       await refreshHistory();
-      toast.success('Handler status updated.');
+      toast.success('Handler task updated.');
       return true;
     } catch (statusError) {
       setSaveFeedbackFor(feedbackKey, 'error');
@@ -1268,6 +1351,11 @@ function EditIssueDetailsContent() {
   function requestSaveHandlerStatus(handler) {
     const empKey = String(handler?.HandlerEmpId || '').trim().toUpperCase();
     const nextValue = String(handlerStatusDrafts[empKey] ?? handler?.Status ?? 'Open').trim();
+    const givenTarget = String(handlerGivenTargetsDraft[empKey] ?? dateValue(handler?.HandlerGivenTarget) ?? '').trim();
+    if (!givenTarget) {
+      toast.error('Please enter Handler Given Target Date first.');
+      return;
+    }
     if (!nextValue) {
       toast.error('Please select a handler status.');
       return;
@@ -1277,25 +1365,26 @@ function EditIssueDetailsContent() {
       setConfirmTaskStatus({
         kind: 'handler',
         value: nextValue,
+        givenTarget,
         handler,
         title: `Confirm ${nextValue} — Handler Status`,
-        description: `Are you sure you want to set ${targetName}'s status to "${nextValue}"? Once saved, handler editing access will be disabled.`,
+        description: `Are you sure you want to set ${targetName}'s status to "${nextValue}"? Once saved, Actual Completion Date will record today's date and handler editing access will be disabled.`,
       });
       return;
     }
-    saveHandlerStatus(handler, nextValue);
+    saveHandlerStatus(handler, nextValue, givenTarget);
   }
 
   async function handleConfirmTaskStatusSave() {
     if (!confirmTaskStatus || saving) return;
-    const { kind, value, handler } = confirmTaskStatus;
+    const { kind, value, handler, givenTarget } = confirmTaskStatus;
     let ok = false;
     if (kind === 'ppc') {
       ok = await executeSavePpcTaskStatus(value);
     } else if (kind === 'raisedBy') {
       ok = await executeSaveRaisedByStatus(value);
     } else if (kind === 'handler' && handler) {
-      ok = await saveHandlerStatus(handler, value);
+      ok = await saveHandlerStatus(handler, value, givenTarget);
     }
     if (ok) setConfirmTaskStatus(null);
   }
@@ -1340,7 +1429,9 @@ function EditIssueDetailsContent() {
             <ReadValue value={issue.IssueNumber} />
           </Field>
           <Field label="Date Raised">
-            <ReadValue value={dateLabel(issue.DateRaised)} />
+            {isAdmin
+              ? <input type="date" value={dateValue(issue.DateRaised)} onChange={(event) => updateIssue('DateRaised', event.target.value)} className={INPUT_CLASS} />
+              : <ReadValue value={dateLabel(issue.DateRaised)} />}
           </Field>
           <Field label="Raised Time">
             <ReadValue value={timeValue(issue.TimeRaised)} />
@@ -1352,7 +1443,28 @@ function EditIssueDetailsContent() {
             {isAdmin ? <Combobox className="h-7 text-[11px]" options={dropdowns.SubSection || []} value={issue.SubSection || ''} onChange={(value) => updateIssue('SubSection', value)} /> : <ReadValue value={issue.SubSection} />}
           </Field>
           <Field label="Raised Person">
-            <ReadValue value={issue.RaisedPersonName ? `${issue.RaisedPersonName} (${issue.RaisedPersonId || ''})` : issue.RaisedPersonId} />
+            {isAdmin
+              ? (
+                <Combobox
+                  className="h-7 text-[11px]"
+                  options={userOptions}
+                  value={
+                    userOptions.find(
+                      (item) => String(item.value).trim().toUpperCase() === String(issue.RaisedPersonId || '').trim().toUpperCase()
+                    )?.value || String(issue.RaisedPersonId || '')
+                  }
+                  onChange={(value) => {
+                    const user = allUsers.find((item) => String(item.EmployeeId) === value);
+                    setIssue((current) => ({
+                      ...current,
+                      RaisedPersonId: value,
+                      RaisedPersonName: user?.Username || user?.FullName || '',
+                    }));
+                  }}
+                  placeholder="Select raised person"
+                />
+              )
+              : <ReadValue value={issue.RaisedPersonName ? `${issue.RaisedPersonName} (${issue.RaisedPersonId || ''})` : issue.RaisedPersonId} />}
           </Field>
           <Field label="Type of Request">
             {isAdmin ? <Combobox className="h-7 text-[11px]" options={dropdowns.TypeOfRequest || []} value={issue.TypeOfRequest || ''} onChange={(value) => updateIssue('TypeOfRequest', value)} /> : <ReadValue value={issue.TypeOfRequest} />}
@@ -1386,6 +1498,10 @@ function EditIssueDetailsContent() {
               canAdd={canEditPpc}
               canRemove={isAdmin}
               canReorder={canEditPpc && draftSequenceMode === 'Sequence'}
+              showTargetDate
+              canEditTargetDate={canEditPpc}
+              targetDates={canEditPpc ? handlerTargetDatesDraft : savedHandlerTargetDates}
+              onTargetDateChange={(empId, val) => setHandlerTargetDatesDraft((curr) => ({ ...curr, [String(empId || '').trim().toUpperCase()]: val }))}
               sequenceMode={canEditPpc ? draftSequenceMode : savedSequenceMode}
               activeSequenceEmpId={activeSequenceEmpId}
               saving={saving === 'details' || saving === 'ppc'}
@@ -1409,24 +1525,45 @@ function EditIssueDetailsContent() {
                   Status: 'Open',
                 };
                 const myDraft = handlerStatusDrafts[empKey] ?? myHandler.Status ?? 'Open';
+                const myGivenDraft = handlerGivenTargetsDraft[empKey] ?? dateValue(myHandler.HandlerGivenTarget) ?? '';
                 const canUpdateMyStatus = Boolean(isAdmin || (isHandlerUnlocked && !isClosed && !isMyHandlerClosed && isHandlerTurn));
+                const quickHint = !canUpdateMyStatus && !isClosed
+                  ? (isMyHandlerClosed ? 'Locked after closing or terminating.' : isWaitingSequenceTurn ? 'Waiting for previous handler.' : 'Unlocks after PPC submits.')
+                  : '';
                 return (
-                  <Field
-                    label="Your Task Status"
-                    hint={!canUpdateMyStatus && !isClosed ? (isMyHandlerClosed ? 'Locked after closing or terminating.' : isWaitingSequenceTurn ? 'Waiting for previous handler.' : 'Unlocks after PPC submits.') : undefined}
-                  >
-                    <StatusSelectWithSave
-                      options={handleLabels}
-                      value={myDraft}
-                      disabled={!canUpdateMyStatus || Boolean(saving)}
-                      saveDisabled={!myDraft}
-                      feedback={saveFeedback[`handlerStatus:${empKey}`] || 'idle'}
-                      onChange={(status) => setHandlerStatusDrafts((current) => ({ ...current, [empKey]: status }))}
-                      onSave={() => requestSaveHandlerStatus(myHandler)}
-                      placeholder="Update your status"
-                      compact
-                    />
-                  </Field>
+                  <div className="space-y-1.5 rounded-md border border-border/60 bg-background/60 p-1.5 @xs:col-span-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[9.5px] text-muted-foreground">
+                      <span>PPC Target: <strong className="text-foreground">{dateLabel(myHandler.ExpectedTargetDate)}</strong></span>
+                      {myHandler.ActualCompletionDate && (
+                        <span>Completed: <strong className="text-foreground">{dateLabel(myHandler.ActualCompletionDate)}</strong>{myHandler.CompletionPeriod ? ` (${myHandler.CompletionPeriod})` : ''}</span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 gap-1.5 @xs:grid-cols-2">
+                      <Field label="Given Target Date">
+                        <input
+                          type="date"
+                          value={myGivenDraft}
+                          disabled={!canUpdateMyStatus || Boolean(saving)}
+                          onChange={(event) => setHandlerGivenTargetsDraft((current) => ({ ...current, [empKey]: event.target.value }))}
+                          className={INPUT_CLASS}
+                        />
+                      </Field>
+                      <Field label="Your Task Status">
+                        <StatusSelectWithSave
+                          options={handleLabels}
+                          value={myDraft}
+                          disabled={!canUpdateMyStatus || Boolean(saving)}
+                          saveDisabled={!myDraft}
+                          feedback={saveFeedback[`handlerStatus:${empKey}`] || 'idle'}
+                          onChange={(status) => setHandlerStatusDrafts((current) => ({ ...current, [empKey]: status }))}
+                          onSave={() => requestSaveHandlerStatus(myHandler)}
+                          placeholder="Update your status"
+                          compact
+                        />
+                      </Field>
+                    </div>
+                    {quickHint && <p className="text-[9px] text-muted-foreground">{quickHint}</p>}
+                  </div>
                 );
               })()}
               {(isPPC || isAdmin) && (
@@ -1593,7 +1730,9 @@ function EditIssueDetailsContent() {
                           : null;
                         const isAttachmentDeleted = logType === 'ATTACHMENT' && /delete/i.test(`${log.Comment || ''} ${log.FieldName || ''}`);
                         const attachmentStageTab = logType === 'ATTACHMENT' ? (log.OldValue || attachment?.Tab || '') : '';
-                        const attachmentStage = attachmentStageTab ? getAttachmentStage(attachmentStageTab) : null;
+                        const attachmentStage = attachmentStageTab
+                          ? getAttachmentStage(attachmentStageTab, attachment || { Tab: attachmentStageTab, CreatedBy: log.CreatedBy }, savedAssignedHeadIds)
+                          : null;
                         const attachmentUrl = logType === 'ATTACHMENT' && !isAttachmentDeleted ? (log.NewValue || attachment?.FilePath || '') : '';
                         const attachmentIsImage = Boolean(attachmentUrl && isImageAttachment(attachment || attachmentUrl));
                         const typeColor = isComment
@@ -1750,11 +1889,10 @@ function EditIssueDetailsContent() {
 
             {activeTab === 'ppc' && (
               <section className="space-y-2">
-                <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-violet-500/10 text-violet-600"><ClipboardCheck className="size-3.5" /></span><div><h2 className="text-xs font-bold">PPC Review</h2><p className="text-[10px] text-muted-foreground">Priority, target date, handler assignment, and submission state.</p></div></div>
+                <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-violet-500/10 text-violet-600"><ClipboardCheck className="size-3.5" /></span><div><h2 className="text-xs font-bold">PPC Review</h2><p className="text-[10px] text-muted-foreground">Priority, handler assignment with per-user target dates, and submission state.</p></div></div>
                 {!canEditPpc && !isAdmin && <p className="flex items-center gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3 shrink-0" />{ppcLockReason}</p>}
                 <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">
                   <Field label="Priority Category">{canEditPpc ? <Combobox className="h-7 text-[11px]" options={dropdowns.PriorityCategory || []} value={issue.PriorityCategory || ''} onChange={(value) => updateIssue('PriorityCategory', value)} /> : <ReadValue value={savedIssue.PriorityCategory} />}</Field>
-                  <Field label="Expected Target Date">{canEditPpc ? <input type="date" value={dateValue(issue.ExpectedTargetDate)} onChange={(event) => { const target = event.target.value; setIssue((current) => ({ ...current, ExpectedTargetDate: target, TaskCompletionPeriod: periodBetween(target, current.ActualTaskCompletionDate) })); }} className={INPUT_CLASS} /> : <ReadValue value={dateLabel(savedIssue.ExpectedTargetDate)} />}</Field>
                   <Field label="Submission Status">{canEditPpc ? <Combobox className="h-7 text-[11px]" options={dropdowns.SubmissionStatus || []} value={issue.SubmissionStatus || ''} onChange={(value) => updateIssue('SubmissionStatus', value)} /> : <ReadValue value={savedIssue.SubmissionStatus} />}</Field>
                   <Field label="Submitted At"><ReadValue value={dateTimeLabel(savedIssue.PpcSubmittedAt || savedIssue.ppcsubmittedat)} /></Field>
                   <Field label="Handler Execution Mode" wide>
@@ -1794,6 +1932,10 @@ function EditIssueDetailsContent() {
                   canAdd={canEditPpc}
                   canRemove={isAdmin}
                   canReorder={canEditPpc && draftSequenceMode === 'Sequence'}
+                  showTargetDate
+                  canEditTargetDate={canEditPpc}
+                  targetDates={canEditPpc ? handlerTargetDatesDraft : savedHandlerTargetDates}
+                  onTargetDateChange={(empId, val) => setHandlerTargetDatesDraft((curr) => ({ ...curr, [String(empId || '').trim().toUpperCase()]: val }))}
                   sequenceMode={canEditPpc ? draftSequenceMode : savedSequenceMode}
                   activeSequenceEmpId={activeSequenceEmpId}
                   saving={saving === 'ppc' || saving === 'details'}
@@ -1819,32 +1961,81 @@ function EditIssueDetailsContent() {
 
             {activeTab === 'handler' && (
               <section className="space-y-2.5">
-                <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-sky-500/10 text-sky-600"><Wrench className="size-3.5" /></span><div><h2 className="text-xs font-bold">Handler Work</h2><p className="text-[10px] text-muted-foreground">Execution targets and actual completion.</p></div></div>
-                {!canEditHandler && !isAdmin && <p className="flex items-center gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3 shrink-0" />{handlerLockReason}</p>}
-                <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">
-                  <Field label="Handler Given Target">{canEditHandler ? <input type="date" value={dateValue(issue.HandlerGivenTarget)} onChange={(event) => updateIssue('HandlerGivenTarget', event.target.value)} className={INPUT_CLASS} /> : <ReadValue value={dateLabel(issue.HandlerGivenTarget)} />}</Field>
-                  <Field label="Actual Completion Date">{canEditHandler ? <input type="date" value={dateValue(issue.ActualTaskCompletionDate)} onChange={(event) => { const actual = event.target.value; setIssue((current) => ({ ...current, ActualTaskCompletionDate: actual, TaskCompletionPeriod: periodBetween(current.ExpectedTargetDate, actual) })); }} className={INPUT_CLASS} /> : <ReadValue value={dateLabel(issue.ActualTaskCompletionDate)} />}</Field>
-                  <Field label="Completion Period"><ReadValue value={periodBetween(issue.ExpectedTargetDate, issue.ActualTaskCompletionDate)} /></Field>
-                </div>
-                <SectionAttachmentBox
-                  title="Action Taken Attachments (Optional)"
-                  description="Optional files attached by handlers showing action taken."
-                  files={handlerAttachments}
-                  canUpload={canEditHandler}
-                  canDelete={canEditHandler}
-                  uploading={uploading}
-                  deletingId={deletingId}
-                  onUpload={(files) => uploadSectionFiles(files, 'HANDLER', canEditHandler, handlerLockReason)}
-                  onDelete={deleteAttachment}
-                  compact
-                />
-                {canEditHandler && <div className="flex justify-end"><SaveActionButton onClick={() => saveFields('handler', { HandlerGivenTarget: dateValue(issue.HandlerGivenTarget), ActualTaskCompletionDate: dateValue(issue.ActualTaskCompletionDate) }, 'Handler targets saved.', ['HandlerGivenTarget', 'ActualTaskCompletionDate'])} disabled={Boolean(saving)} feedback={saveFeedback.handler || 'idle'} label="Save handler work" /></div>}
+                <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-sky-500/10 text-sky-600"><Wrench className="size-3.5" /></span><div><h2 className="text-xs font-bold">Handler Summary</h2><p className="text-[10px] text-muted-foreground">Read-only view of each handler&apos;s targets, actual completion date, completion days, and attachments.</p></div></div>
+                {savedAssignedHeadIds.length ? (
+                  <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2">
+                    {savedAssignedHeadIds.map((employeeId, idx) => {
+                      const empKey = String(employeeId).trim().toUpperCase();
+                      const handler = handlers.find((item) => String(item.HandlerEmpId || '').trim().toUpperCase() === empKey) || { HandlerEmpId: employeeId, HandlerName: headName(employeeId), Status: 'Open' };
+                      const user = allUsers.find((item) => String(item.EmployeeId || '').trim().toUpperCase() === empKey);
+                      const statusText = handler.Status || 'Open';
+                      const stKey = statusText.trim().toLowerCase();
+                      const statusBadge = stKey === 'closed'
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/20'
+                        : stKey.includes('terminat')
+                          ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/20'
+                          : stKey === 'in progress'
+                            ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/20'
+                            : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/20';
+                      const verifFiles = taskHandlerAttachments.filter(
+                        (file) =>
+                          (handler.Id && Number(file.External_Id) === Number(handler.Id)) ||
+                          (Number(file.External_Id) === Number(savedIssue.Id) && extractUploaderEmpId(file.CreatedBy) === empKey)
+                      );
+                      const actionFiles = sortedAttachments.filter((file) => {
+                        const t = String(file.Tab || '').toUpperCase();
+                        return (t === 'LOGS' || t === 'ATTACHMENT' || t === 'HANDLER') && extractUploaderEmpId(file.CreatedBy) === empKey;
+                      });
+                      const cardFiles = [...verifFiles, ...actionFiles];
+                      return (
+                        <article key={employeeId} className="flex h-full flex-col justify-between gap-2 rounded-lg border border-border/80 bg-background/60 p-2.5">
+                          <div className="space-y-2">
+                            <div className="flex items-start justify-between gap-2 border-b border-border/60 pb-1.5">
+                              <div className="min-w-0">
+                                <h3 className="truncate text-xs font-bold text-foreground">
+                                  {savedSequenceMode === 'Sequence' ? `${idx + 1}. ` : ''}{user?.Username || user?.FullName || handler.HandlerName || employeeId}
+                                </h3>
+                                <p className="truncate text-[10px] text-muted-foreground">
+                                  {employeeId}{user?.Department || user?.Position ? ` · ${user?.Department || user?.Position}` : ''}
+                                </p>
+                              </div>
+                              <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9.5px] font-semibold ${statusBadge}`}>
+                                {statusText}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                              <div className="rounded border border-border/60 bg-card/70 px-2 py-1">
+                                <span className="block text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">PPC Expected Target</span>
+                                <span className="font-medium text-foreground">{dateLabel(handler.ExpectedTargetDate)}</span>
+                              </div>
+                              <div className="rounded border border-border/60 bg-card/70 px-2 py-1">
+                                <span className="block text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">Handler Given Target</span>
+                                <span className="font-medium text-foreground">{dateLabel(handler.HandlerGivenTarget)}</span>
+                              </div>
+                              <div className="rounded border border-border/60 bg-card/70 px-2 py-1">
+                                <span className="block text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">Actual Completion Date</span>
+                                <span className="font-medium text-foreground">{dateLabel(handler.ActualCompletionDate)}</span>
+                              </div>
+                              <div className="rounded border border-border/60 bg-card/70 px-2 py-1">
+                                <span className="block text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">Completion Period</span>
+                                <span className="font-medium text-foreground">{handler.CompletionPeriod || '—'}</span>
+                              </div>
+                            </div>
+                          </div>
+                          <HandlerAttachmentStrip files={cardFiles} assignedIds={savedAssignedHeadIds} />
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="rounded-lg border border-dashed border-border px-3 py-6 text-center text-[11px] text-muted-foreground">No handlers are assigned.</p>
+                )}
               </section>
             )}
 
             {activeTab === 'taskStatus' && (
               <section className="space-y-2.5">
-                <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-600"><CheckCircle2 className="size-3.5" /></span><div><h2 className="text-xs font-bold">Task Completion Status</h2><p className="text-[10px] text-muted-foreground">Handlers close after PPC submission, then PPC closes, and finally Raised By closes the task.</p></div></div>
+                <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-600"><CheckCircle2 className="size-3.5" /></span><div><h2 className="text-xs font-bold">Task Completion Status</h2><p className="text-[10px] text-muted-foreground">Handlers set their given target date, optional verification file, and status; then PPC closes, and Raised By closes the task.</p></div></div>
                 {!canEditPpcTaskStatus && !canEditRaisedByStatus && !isAdmin && taskStatusLockReason && <p className="flex items-center gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3 shrink-0" />{taskStatusLockReason}</p>}
                 <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2">
                   <Field label="Task Completion Status by PPC" hint={!canEditPpcTaskStatus && !isClosed && !isPpcClosed ? 'Unlocks once all assigned handlers finish.' : undefined}>
@@ -1891,54 +2082,83 @@ function EditIssueDetailsContent() {
                       </span>
                     )}
                   </div>
-                  {savedAssignedHeadIds.length ? <div className="grid grid-cols-1 gap-1.5 @lg:grid-cols-2 @4xl:grid-cols-3">{savedAssignedHeadIds.map((employeeId, idx) => {
+                  {savedAssignedHeadIds.length ? <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2">{savedAssignedHeadIds.map((employeeId, idx) => {
                     const empKey = String(employeeId).trim().toUpperCase();
                     const handler = handlers.find((item) => String(item.HandlerEmpId || '').trim().toUpperCase() === empKey) || { HandlerEmpId: employeeId, HandlerName: headName(employeeId), Status: 'Open' };
                     const empDraft = handlerStatusDrafts[empKey] ?? handler.Status ?? 'Open';
+                    const givenDraft = handlerGivenTargetsDraft[empKey] ?? dateValue(handler.HandlerGivenTarget) ?? '';
                     const isSelf = empKey === currentEmpId.toUpperCase();
                     const isClosedSelf = isDoneTaskStatus(handler.Status);
                     const isTurn = savedSequenceMode !== 'Sequence' || (activeSequenceEmpId && activeSequenceEmpId.toUpperCase() === empKey);
                     const canUpdate = isAdmin || (isHandlerUnlocked && !isClosed && isSelf && !isClosedSelf && isTurn);
+                    const handlerVerifFiles = taskHandlerAttachments.filter(
+                      (file) =>
+                        (handler.Id && Number(file.External_Id) === Number(handler.Id)) ||
+                        (Number(file.External_Id) === Number(savedIssue.Id) && extractUploaderEmpId(file.CreatedBy) === empKey)
+                    );
                     return (
-                      <div key={employeeId} className="rounded-md border border-border/70 bg-background/60 p-2">
-                        <div className="mb-1.5 flex items-center justify-between gap-1.5">
-                          <span className="min-w-0 truncate text-[11px] font-semibold">
-                            {savedSequenceMode === 'Sequence' ? `${idx + 1}. ` : ''}{headName(employeeId)}
-                          </span>
-                          <span className="rounded-full bg-muted px-1.5 py-0.2 text-[9px]">{handler.Status || 'Open'}</span>
+                      <div key={employeeId} className="space-y-2 rounded-lg border border-border/70 bg-background/60 p-2.5">
+                        <div className="flex items-center justify-between gap-1.5 border-b border-border/50 pb-1">
+                          <div className="min-w-0">
+                            <span className="block truncate text-[11px] font-semibold">
+                              {savedSequenceMode === 'Sequence' ? `${idx + 1}. ` : ''}{headName(employeeId)}
+                            </span>
+                            <span className="block text-[9.5px] text-muted-foreground">
+                              PPC Target: {dateLabel(handler.ExpectedTargetDate)}
+                              {handler.ActualCompletionDate ? ` · Completed: ${dateLabel(handler.ActualCompletionDate)}` : ''}
+                              {handler.CompletionPeriod ? ` (${handler.CompletionPeriod})` : ''}
+                            </span>
+                          </div>
+                          <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.2 text-[9px] font-semibold">{handler.Status || 'Open'}</span>
                         </div>
                         {canUpdate ? (
-                          <StatusSelectWithSave
-                            options={handleLabels}
-                            value={empDraft}
-                            disabled={Boolean(saving)}
-                            saveDisabled={!empDraft}
-                            feedback={saveFeedback[`handlerStatus:${empKey}`] || 'idle'}
-                            onChange={(status) => setHandlerStatusDrafts((current) => ({ ...current, [empKey]: status }))}
-                            onSave={() => requestSaveHandlerStatus(handler)}
-                            placeholder="Update status"
-                            compact
-                          />
+                          <div className="space-y-1.5">
+                            <Field label="Handler Given Target">
+                              <input
+                                type="date"
+                                value={givenDraft}
+                                disabled={Boolean(saving)}
+                                onChange={(event) => setHandlerGivenTargetsDraft((current) => ({ ...current, [empKey]: event.target.value }))}
+                                className={INPUT_CLASS}
+                              />
+                            </Field>
+                            <Field label="Status">
+                              <StatusSelectWithSave
+                                options={handleLabels}
+                                value={empDraft}
+                                disabled={Boolean(saving)}
+                                saveDisabled={!empDraft}
+                                feedback={saveFeedback[`handlerStatus:${empKey}`] || 'idle'}
+                                onChange={(status) => setHandlerStatusDrafts((current) => ({ ...current, [empKey]: status }))}
+                                onSave={() => requestSaveHandlerStatus(handler)}
+                                placeholder="Update status"
+                                compact
+                              />
+                            </Field>
+                          </div>
                         ) : (
-                          <p className="text-[10px] text-muted-foreground">
-                            {isSelf && isClosedSelf ? handler.Status : isSelf && savedSequenceMode === 'Sequence' && isHandlerUnlocked && !isTurn ? 'Waiting in sequence' : employeeId}
-                          </p>
+                          <div className="space-y-1 text-[10px] text-muted-foreground">
+                            <p>Given Target: {dateLabel(handler.HandlerGivenTarget)}</p>
+                            <p>
+                              {isSelf && isClosedSelf ? `Status: ${handler.Status}` : isSelf && savedSequenceMode === 'Sequence' && isHandlerUnlocked && !isTurn ? 'Waiting in sequence' : `Emp ID: ${employeeId}`}
+                            </p>
+                          </div>
                         )}
+                        <SectionAttachmentBox
+                          title="Verification Attachment (Optional)"
+                          description="Optional verification file for this handler."
+                          files={handlerVerifFiles}
+                          canUpload={canUpdate && !uploading}
+                          canDelete={canUpdate}
+                          uploading={uploading}
+                          deletingId={deletingId}
+                          onUpload={(files) => uploadHandlerVerificationFiles(files, handler, canUpdate)}
+                          onDelete={deleteAttachment}
+                          compact
+                        />
                       </div>
                     );
                   })}</div> : <p className="text-[11px] text-muted-foreground">No handlers are assigned.</p>}
-                  <SectionAttachmentBox
-                    title="Verification Attachments (Optional)"
-                    description="Optional verification files uploaded by assigned persons."
-                    files={taskHandlerAttachments}
-                    canUpload={canEditHandler}
-                    canDelete={canEditHandler}
-                    uploading={uploading}
-                    deletingId={deletingId}
-                    onUpload={(files) => uploadSectionFiles(files, 'TASK_HANDLER', canEditHandler, handlerLockReason)}
-                    onDelete={deleteAttachment}
-                    compact
-                  />
                 </div>
               </section>
             )}
@@ -1946,12 +2166,12 @@ function EditIssueDetailsContent() {
             {activeTab === 'attachments' && (
               <section className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-indigo-500/10 text-indigo-600"><Paperclip className="size-3.5" /></span><div><h2 className="text-xs font-bold">All Attachments ({sortedAttachments.length})</h2><p className="text-[10px] text-muted-foreground">Ordered by Initial Report, Investigation, Action Taken, Verification, then general files and logs.</p></div></div>
+                  <div className="flex items-center gap-2"><span className="flex size-6 items-center justify-center rounded-md bg-indigo-500/10 text-indigo-600"><Paperclip className="size-3.5" /></span><div><h2 className="text-xs font-bold">All Attachments ({sortedAttachments.length})</h2><p className="text-[10px] text-muted-foreground">Ordered by Initial Report, Investigation, Action Taken, Verification, then Comments.</p></div></div>
                   {canUploadAttachments && <label className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md bg-primary px-2 text-[10px] font-semibold text-primary-foreground hover:bg-primary/90">{uploading ? <Loader2 className="size-3 animate-spin" /> : <Upload className="size-3" />}Upload files<input ref={attachmentFileRef} type="file" multiple className="hidden" disabled={uploading} onChange={uploadAttachments} /></label>}
                 </div>
                 {!canUploadAttachments && !isAdmin && <p className="flex items-center gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-800 dark:text-amber-200"><AlertTriangle className="size-3 shrink-0" />{attachmentLockReason}</p>}
                 {sortedAttachments.length ? <div className="grid grid-cols-1 gap-1.5 @lg:grid-cols-2 @4xl:grid-cols-3">{sortedAttachments.map((file) => {
-                  const stage = getAttachmentStage(file.Tab);
+                  const stage = getAttachmentStage(file.Tab, file, savedAssignedHeadIds);
                   const isImg = isImageAttachment(file);
                   return (
                     <article key={file.Id} className="flex min-w-0 items-center gap-2 rounded-md border border-border/70 bg-background/60 p-2">
@@ -2074,9 +2294,17 @@ function EditIssueDetailsContent() {
               <div>
                 <span className="block text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">Priority / Target Date</span>
                 <span className="font-medium text-foreground">
-                  {issue.PriorityCategory || '—'} / {dateLabel(issue.ExpectedTargetDate)}
+                  {issue.PriorityCategory || '—'} / {dateLabel(confirmTaskStatus?.kind === 'handler' ? (confirmTaskStatus?.handler?.ExpectedTargetDate || issue.ExpectedTargetDate) : issue.ExpectedTargetDate)}
                 </span>
               </div>
+              {confirmTaskStatus?.kind === 'handler' && (
+                <div>
+                  <span className="block text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">Handler Given Target</span>
+                  <span className="font-medium text-foreground">
+                    {dateLabel(confirmTaskStatus?.givenTarget)}
+                  </span>
+                </div>
+              )}
               <div className="sm:col-span-2">
                 <span className="block text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">Assigned Handlers</span>
                 <span className="font-medium text-foreground">
@@ -2118,6 +2346,95 @@ function EditIssueDetailsContent() {
         </DialogContent>
       </Dialog>
     </main>
+  );
+}
+
+function HandlerAttachmentStrip({ files = [], assignedIds = [] }) {
+  const stripRef = useRef(null);
+
+  return (
+    <div className="border-t border-border/50 pt-1.5">
+      <p className="mb-1 text-[9.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+        Attachments ({files.length})
+      </p>
+      {files.length > 0 ? (
+        <div className="flex h-[132px] items-center gap-1">
+          <button
+            type="button"
+            aria-label="Scroll handler attachments left"
+            onClick={() => stripRef.current?.scrollBy({ left: -200, behavior: 'smooth' })}
+            className="hidden size-6 shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:flex"
+          >
+            <ChevronLeft className="size-3.5" />
+          </button>
+          <div
+            ref={stripRef}
+            className="flex min-w-0 flex-1 snap-x items-center gap-1.5 overflow-x-auto overflow-y-hidden py-1 [scrollbar-width:thin]"
+          >
+            {files.map((file) => {
+              const stage = getAttachmentStage(file.Tab, file, assignedIds);
+              const isImg = isImageAttachment(file);
+              return (
+                <a
+                  key={file.Id || file.FilePath}
+                  href={file.FilePath}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={file.FileName}
+                  className="group flex h-[110px] w-28 shrink-0 snap-start flex-col justify-between overflow-hidden rounded-md border border-border/80 bg-card p-1 transition-colors hover:border-primary/50"
+                >
+                  <div className="relative flex h-14 w-full items-center justify-center overflow-hidden rounded border border-border/60 bg-muted">
+                    {isImg ? (
+                      <Image
+                        src={file.FilePath}
+                        alt={file.FileName || 'Handler attachment'}
+                        width={224}
+                        height={112}
+                        unoptimized
+                        className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center justify-center gap-0.5 text-muted-foreground">
+                        <FileText className="size-4 text-primary" />
+                        <span className="max-w-20 truncate text-[8px] font-semibold uppercase">
+                          {file.FileName?.split('.').pop() || 'FILE'}
+                        </span>
+                      </div>
+                    )}
+                    <span className="absolute right-1 top-1 flex size-4 items-center justify-center rounded bg-background/85 text-foreground shadow-sm">
+                      <Maximize2 className="size-2.5" />
+                    </span>
+                  </div>
+                  <div className="mt-1 flex flex-col items-center gap-0.5 text-center">
+                    <span className={`inline-flex w-full items-center justify-center truncate rounded border px-1.5 py-0 text-[8.5px] font-semibold leading-tight ${stage.badgeClass}`}>
+                      {stage.label}
+                    </span>
+                    <span className="w-full truncate text-[9px] font-medium leading-tight text-foreground">
+                      {file.FileName || 'Attachment'}
+                    </span>
+                    <span className="text-[8px] leading-tight text-muted-foreground">
+                      {formatBadgeDateTime(file.CreatedAt)}
+                    </span>
+                  </div>
+                </a>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            aria-label="Scroll handler attachments right"
+            onClick={() => stripRef.current?.scrollBy({ left: 200, behavior: 'smooth' })}
+            className="hidden size-6 shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:flex"
+          >
+            <ChevronRight className="size-3.5" />
+          </button>
+        </div>
+      ) : (
+        <div className="flex h-[132px] items-center justify-center rounded-md border border-dashed border-border/60 bg-card/30 text-[10px] text-muted-foreground">
+          No attachments uploaded.
+        </div>
+      )}
+    </div>
   );
 }
 

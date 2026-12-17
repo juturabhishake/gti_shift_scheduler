@@ -25,9 +25,15 @@ export default async function handler(req, res) {
   }
 
   try {
-    const result = await prisma.$queryRaw`
-      EXEC dbo.sp_GetNextMajorIssueNumber
-    `;
+    const rawDate = typeof req.query?.dateRaised === 'string' ? req.query.dateRaised.trim() : '';
+    const validDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : null;
+    const result = validDate
+      ? await prisma.$queryRaw`
+          EXEC dbo.sp_GetNextMajorIssueNumber @DateRaised = ${validDate}
+        `
+      : await prisma.$queryRaw`
+          EXEC dbo.sp_GetNextMajorIssueNumber
+        `;
     const row = result?.[0];
 
     if (!row?.IssueNumber || row.SNo == null || !row.DateRaised) {

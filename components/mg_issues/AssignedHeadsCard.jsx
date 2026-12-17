@@ -45,6 +45,10 @@ export default function AssignedHeadsCard({
   canAdd = false,
   canRemove = false,
   canReorder = false,
+  showTargetDate = false,
+  canEditTargetDate = false,
+  targetDates = {},
+  onTargetDateChange,
   sequenceMode = 'Individual',
   activeSequenceEmpId = '',
   saving = false,
@@ -94,6 +98,8 @@ export default function AssignedHeadsCard({
         const dept = user?.Department || user?.Position || '';
         const status = handler?.Status || 'Open';
         const statusClass = STATUS_BADGE[String(status).trim().toLowerCase()] || STATUS_BADGE.open;
+        const rawTargetDate = targetDates[key] ?? handler?.ExpectedTargetDate ?? '';
+        const targetDate = rawTargetDate ? String(rawTargetDate).split('T')[0] : '';
         return {
           empId,
           key,
@@ -101,12 +107,13 @@ export default function AssignedHeadsCard({
           dept,
           status,
           statusClass,
+          targetDate,
           isActiveTurn: Boolean(isSequence && activeSeqKey && key === activeSeqKey),
           initials: initialsFor(name),
           tone: AVATAR_TONES[index % AVATAR_TONES.length],
         };
       }),
-    [allUsers, assignedIds, handlers, isSequence, activeSeqKey]
+    [allUsers, assignedIds, handlers, isSequence, activeSeqKey, targetDates]
   );
 
   function moveItem(fromIndex, toIndex) {
@@ -128,7 +135,7 @@ export default function AssignedHeadsCard({
   }
 
   return (
-    <div className="rounded-lg border border-border/80 bg-background/70 p-2">
+    <div className="@container rounded-lg border border-border/80 bg-background/70 p-2">
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
           <Users className="size-3.5 text-primary" />
@@ -269,7 +276,9 @@ export default function AssignedHeadsCard({
                 setDragIndex(null);
                 setDragOverIndex(null);
               }}
-              className={`flex items-center justify-between gap-1.5 rounded px-1 py-1.5 transition-colors first:pt-1 last:pb-0 ${
+              className={`flex flex-col gap-1.5 rounded px-1 py-1.5 transition-colors first:pt-1 last:pb-0 ${
+                showTargetDate ? '@lg:flex-row @lg:items-center @lg:justify-between' : '@sm:flex-row @sm:items-center @sm:justify-between'
+              } ${
                 dragOverIndex === index ? 'bg-primary/10 ring-1 ring-primary/40' : ''
               } ${dragIndex === index ? 'opacity-50' : ''}`}
             >
@@ -294,48 +303,86 @@ export default function AssignedHeadsCard({
                   ) : null}
                 </p>
               </div>
-              <div className="flex shrink-0 items-center gap-1">
-                {row.isActiveTurn && (
-                  <span className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0 text-[9px] font-semibold text-primary">
-                    Active
+              <div
+                className={`flex flex-wrap items-center justify-between gap-1.5 pl-7 ${
+                  showTargetDate
+                    ? '@lg:shrink-0 @lg:flex-nowrap @lg:justify-end @lg:pl-0'
+                    : '@sm:shrink-0 @sm:flex-nowrap @sm:justify-end @sm:pl-0'
+                }`}
+              >
+                <div className="flex shrink-0 items-center gap-1">
+                  {row.isActiveTurn && (
+                    <span className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0 text-[9px] font-semibold text-primary">
+                      Active
+                    </span>
+                  )}
+                  <span className={`rounded-full border px-1.5 py-0.2 text-[9.5px] font-semibold ${row.statusClass}`}>
+                    {row.status}
                   </span>
-                )}
-                <span className={`rounded-full border px-1.5 py-0.2 text-[9.5px] font-semibold ${row.statusClass}`}>
-                  {row.status}
-                </span>
-                {allowReorder && rows.length > 1 && (
-                  <div className="flex items-center">
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  {showTargetDate && (
+                    canEditTargetDate ? (
+                      <label className="flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 focus-within:border-primary">
+                        <span
+                          title="Expected Target Date"
+                          className="shrink-0 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground"
+                        >
+                          E. Target:
+                        </span>
+                        <input
+                          type="date"
+                          value={row.targetDate}
+                          disabled={saving}
+                          aria-label={`Expected target date for ${row.name}`}
+                          title={`Expected Target Date for ${row.name}`}
+                          onChange={(event) => onTargetDateChange?.(row.empId, event.target.value)}
+                          className="h-5 bg-transparent text-[10px] text-foreground outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                        />
+                      </label>
+                    ) : row.targetDate ? (
+                      <span
+                        title="Expected Target Date"
+                        className="rounded border border-border/70 bg-muted/40 px-1.5 py-0.5 text-[9.5px] font-medium text-muted-foreground"
+                      >
+                        E. Target: {row.targetDate}
+                      </span>
+                    ) : null
+                  )}
+                  {allowReorder && rows.length > 1 && (
+                    <div className="flex items-center">
+                      <button
+                        type="button"
+                        onClick={() => moveItem(index, index - 1)}
+                        disabled={saving || index === 0}
+                        aria-label={`Move ${row.name} up`}
+                        className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                      >
+                        <ArrowUp className="size-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveItem(index, index + 1)}
+                        disabled={saving || index === rows.length - 1}
+                        aria-label={`Move ${row.name} down`}
+                        className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                      >
+                        <ArrowDown className="size-3" />
+                      </button>
+                    </div>
+                  )}
+                  {canRemove && (
                     <button
                       type="button"
-                      onClick={() => moveItem(index, index - 1)}
-                      disabled={saving || index === 0}
-                      aria-label={`Move ${row.name} up`}
-                      className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                      onClick={() => onRemove?.(row.empId)}
+                      disabled={saving}
+                      aria-label={`Remove ${row.name}`}
+                      className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
                     >
-                      <ArrowUp className="size-3" />
+                      <X className="size-3" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => moveItem(index, index + 1)}
-                      disabled={saving || index === rows.length - 1}
-                      aria-label={`Move ${row.name} down`}
-                      className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
-                    >
-                      <ArrowDown className="size-3" />
-                    </button>
-                  </div>
-                )}
-                {canRemove && (
-                  <button
-                    type="button"
-                    onClick={() => onRemove?.(row.empId)}
-                    disabled={saving}
-                    aria-label={`Remove ${row.name}`}
-                    className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
-                  >
-                    <X className="size-3" />
-                  </button>
-                )}
+                  )}
+                </div>
               </div>
             </li>
           ))}

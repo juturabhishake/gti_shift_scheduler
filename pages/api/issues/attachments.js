@@ -76,8 +76,12 @@ export default async function handler(req, res) {
     if (parsedExternalId !== null && (!Number.isSafeInteger(parsedExternalId) || parsedExternalId < 1)) {
       return res.status(400).json({ error: 'External ID must be a positive integer' });
     }
-    if (issueScopedTabs.includes(attachmentTab) && (!issueId || parsedExternalId !== Number(issueId))) {
+    const strictIssueTabs = ['FORM', 'PPC', 'HANDLER', 'TASK_PPC'];
+    if (strictIssueTabs.includes(attachmentTab) && (!issueId || parsedExternalId !== Number(issueId))) {
       return res.status(400).json({ error: 'Section attachments require the issue ID as external ID' });
+    }
+    if (attachmentTab === 'TASK_HANDLER' && (!issueId || parsedExternalId === null)) {
+      return res.status(400).json({ error: 'Handler verification attachments require a valid external ID' });
     }
     if (attachmentTab === 'LOGS' && parsedExternalId === null) {
       return res.status(400).json({ error: 'Log attachments require the comment log ID' });

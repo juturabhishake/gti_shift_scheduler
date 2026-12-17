@@ -198,16 +198,17 @@ function IssueDetailsContent() {
     };
   }, [hasAccess, id, isAccessLoading, returnPath, router]);
 
+  const assignedHeadText = record?.ResponsibleSectionHeadId || '';
+  const assignedIds = useMemo(
+    () => String(assignedHeadText).split(',').map((employeeId) => employeeId.trim()).filter(Boolean),
+    [assignedHeadText]
+  );
   const sortedAttachments = useMemo(
-    () => sortAttachmentsByStage(attachments),
-    [attachments]
+    () => sortAttachmentsByStage(attachments, assignedIds),
+    [attachments, assignedIds]
   );
   const images = useMemo(() => sortedAttachments.filter(isImageAttachment), [sortedAttachments]);
   const assignments = useMemo(() => {
-    const assignedIds = String(record?.ResponsibleSectionHeadId || '')
-      .split(',')
-      .map((employeeId) => employeeId.trim())
-      .filter(Boolean);
     return assignedIds
       .map((employeeId, idx) => {
         const user = allUsers.find((item) => String(item.EmployeeId) === employeeId);
@@ -218,10 +219,14 @@ function IssueDetailsContent() {
           name: user?.Username || status?.HandlerName || employeeId,
           department: user?.Position || user?.Department || 'Section Head',
           status: status?.Status || 'Open',
+          expectedTargetDate: status?.ExpectedTargetDate || null,
+          handlerGivenTarget: status?.HandlerGivenTarget || null,
+          actualCompletionDate: status?.ActualCompletionDate || null,
+          completionPeriod: status?.CompletionPeriod || null,
         };
       })
       .sort((a, b) => a.order - b.order);
-  }, [allUsers, handlers, record]);
+  }, [allUsers, assignedIds, handlers]);
   const sortedLogs = useMemo(
     () =>
       [...logs]
@@ -317,6 +322,7 @@ function IssueDetailsContent() {
 
   const formUrl = `/mg_major_issues/editissuedetails?id=${encodeURIComponent(encryptId(record.Id))}&from=${from === 'history' ? 'history' : 'view'}`;
   const primaryImage = images[0];
+  const effectiveTargetDate = record.ExpectedTargetDate || assignments.map((item) => item.expectedTargetDate).filter(Boolean).sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0] || null;
   const fields = [
     ['Category', record.TypeOfRequest],
     ['Sub Category', record.SubSection],
@@ -325,7 +331,7 @@ function IssueDetailsContent() {
     ['Department', record.RaisedSection],
     ['Location', record.ResponsibleSection],
     ['Date Raised', formatDate(record.DateRaised)],
-    ['Target Date', formatDate(record.ExpectedTargetDate)],
+    ['Target Date', formatDate(effectiveTargetDate)],
     ['Status', record.SubmissionStatus],
     ['Effects On', record.EffectsOn],
     ['Description', record.Description],
@@ -359,7 +365,7 @@ function IssueDetailsContent() {
           <CalendarDays className="size-3.5" />
           <span>{record.SubmissionStatus || 'No status'}</span>
           <span className="mx-0.5">·</span>
-          <span>Due {formatDate(record.ExpectedTargetDate)}</span>
+          <span>Due {formatDate(effectiveTargetDate)}</span>
         </div>
       </section>
 
@@ -418,7 +424,7 @@ function IssueDetailsContent() {
                   </button>
                   <div ref={imageStripRef} className="flex min-w-0 flex-1 snap-x gap-2 overflow-x-auto pb-1">
                     {images.map((image) => {
-                      const stage = getAttachmentStage(image.Tab);
+                      const stage = getAttachmentStage(image.Tab, image, assignedIds);
                       return (
                         <a
                           key={image.Id || image.FilePath}
@@ -460,7 +466,7 @@ function IssueDetailsContent() {
                 <h3 className="flex items-center gap-1.5 text-xs font-semibold"><Paperclip className="size-3.5 text-primary" />Attachments ({attachments.length})</h3>
                 <button type="button" onClick={() => setActiveTab('Attachments')} className="text-[11px] font-semibold text-primary hover:underline">View all</button>
               </div>
-              <AttachmentTable files={sortedAttachments} />
+              <AttachmentTable files={sortedAttachments} assignedIds={assignedIds} />
             </section>
           </div>
 
@@ -481,7 +487,7 @@ function IssueDetailsContent() {
                 <button type="button" onClick={() => setActiveTab('Activity')} className="text-[11px] font-semibold text-primary hover:underline">View all</button>
               </div>
               <div className="max-h-[320px] min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1 xl:max-h-none">
-                <ActivityList logs={commentLogs} attachments={attachments} />
+                <ActivityList logs={commentLogs} attachments={attachments} assignedIds={assignedIds} />
               </div>
             </section>
           </aside>
@@ -500,18 +506,18 @@ function IssueDetailsContent() {
             ))}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
-            <ActivityList logs={filteredLogs} attachments={attachments} />
+            <ActivityList logs={filteredLogs} attachments={attachments} assignedIds={assignedIds} />
           </div>
         </section>
       )}
-      {activeTab === 'Attachments' && <section className="rounded-lg border border-border bg-card p-2"><h3 className="mb-1.5 text-xs font-semibold">Attachments ({attachments.length})</h3><AttachmentTable files={sortedAttachments} /></section>}
+      {activeTab === 'Attachments' && <section className="rounded-lg border border-border bg-card p-2"><h3 className="mb-1.5 text-xs font-semibold">Attachments ({attachments.length})</h3><AttachmentTable files={sortedAttachments} assignedIds={assignedIds} /></section>}
       {activeTab === 'Images' && (
         <section className="rounded-lg border border-border bg-card p-2">
           <h3 className="mb-1.5 text-xs font-semibold">Image History ({images.length})</h3>
           {images.length ? (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
               {images.map((image) => {
-                const stage = getAttachmentStage(image.Tab);
+                const stage = getAttachmentStage(image.Tab, image, assignedIds);
                 return (
                   <a
                     key={image.Id || image.FilePath}
@@ -675,8 +681,16 @@ function ProgressTracker({ steps, rejected, terminalLabel = '', handlers = [] })
             <ul className="max-h-52 space-y-1 overflow-y-auto">
               {handlers.map((handler) => (
                 <li key={handler.empId} className="flex min-w-0 items-center justify-between gap-2 rounded-md bg-muted/40 px-2 py-1.5 text-xs">
-                  <span className="min-w-0 truncate font-medium">{handler.name} <span className="font-normal text-muted-foreground">({handler.department})</span></span>
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${String(handler.status).toLowerCase() === 'closed' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-primary/10 text-primary'}`}>{handler.status}</span>
+                  <div className="min-w-0">
+                    <span className="block truncate font-medium">{handler.name} <span className="font-normal text-muted-foreground">({handler.department})</span></span>
+                    {handler.expectedTargetDate && (
+                      <span className="block text-[10px] text-muted-foreground">
+                        Exp: {formatDate(handler.expectedTargetDate)}
+                        {handler.completionPeriod ? ` · ${handler.completionPeriod}` : ''}
+                      </span>
+                    )}
+                  </div>
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${String(handler.status).toLowerCase() === 'closed' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : String(handler.status).toLowerCase().includes('terminat') ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300' : 'bg-primary/10 text-primary'}`}>{handler.status}</span>
                 </li>
               ))}
             </ul>
@@ -692,17 +706,17 @@ function AssignmentTable({ handlers }) {
   if (!handlers.length) return <div className="flex min-h-[100px] items-center justify-center"><EmptyState>No assignments found.</EmptyState></div>;
   return (
     <div className="min-h-[100px] max-h-[220px] overflow-auto overscroll-contain">
-      <table className="w-full min-w-[320px] border-separate border-spacing-0 text-left text-[10px]">
-        <thead className="text-muted-foreground"><tr><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">#</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Assigned To</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Department</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Status</th></tr></thead>
+      <table className="w-full min-w-[460px] border-separate border-spacing-0 text-left text-[10px]">
+        <thead className="text-muted-foreground"><tr><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">#</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Assigned To</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Exp. Target</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Given Target</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Completed</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Period</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Status</th></tr></thead>
         <tbody className="divide-y divide-border/60">
-          {handlers.map((handler, index) => <tr key={handler.Id || handler.empId || handler.HandlerEmpId || index}><td className="px-1.5 py-1">{index + 1}</td><td className="px-1.5 py-1 font-medium">{handler.name || handler.HandlerName || handler.Name || handler.HandlerEmpId || '—'}</td><td className="px-1.5 py-1">{handler.department || handler.Department || handler.Position || '—'}</td><td className="px-1.5 py-1">{handler.status || handler.Status || '—'}</td></tr>)}
+          {handlers.map((handler, index) => <tr key={handler.Id || handler.empId || handler.HandlerEmpId || index}><td className="px-1.5 py-1">{index + 1}</td><td className="px-1.5 py-1 font-medium">{handler.name || handler.HandlerName || handler.Name || handler.HandlerEmpId || '—'}<span className="ml-1 font-normal text-muted-foreground">({handler.department || handler.Department || handler.Position || '—'})</span></td><td className="whitespace-nowrap px-1.5 py-1">{formatDate(handler.expectedTargetDate || handler.ExpectedTargetDate)}</td><td className="whitespace-nowrap px-1.5 py-1">{formatDate(handler.handlerGivenTarget || handler.HandlerGivenTarget)}</td><td className="whitespace-nowrap px-1.5 py-1">{formatDate(handler.actualCompletionDate || handler.ActualCompletionDate)}</td><td className="whitespace-nowrap px-1.5 py-1">{handler.completionPeriod || handler.CompletionPeriod || '—'}</td><td className="px-1.5 py-1">{handler.status || handler.Status || '—'}</td></tr>)}
         </tbody>
       </table>
     </div>
   );
 }
 
-function AttachmentTable({ files }) {
+function AttachmentTable({ files, assignedIds = [] }) {
   if (!files.length) return <div className="flex min-h-[140px] items-center justify-center"><EmptyState>No attachments uploaded.</EmptyState></div>;
   return (
     <div className="min-h-[140px] max-h-[280px] overflow-auto overscroll-contain">
@@ -712,7 +726,7 @@ function AttachmentTable({ files }) {
           {files.map((file, index) => {
             const name = file.FileName || file.FilePath?.split('/').pop() || 'Attachment';
             const type = file.FileType || name.split('.').pop()?.toUpperCase() || 'File';
-            const stage = getAttachmentStage(file.Tab);
+            const stage = getAttachmentStage(file.Tab, file, assignedIds);
             return <tr key={file.Id || file.FilePath || index}><td className="whitespace-nowrap px-1.5 py-1"><span className={`inline-flex rounded-full border px-1.5 py-0 text-[9px] font-semibold ${stage.badgeClass}`}>{stage.label}</span></td><td className="max-w-40 truncate px-1.5 py-1 font-medium" title={name}>{name}</td><td className="px-1.5 py-1">{type}</td><td className="whitespace-nowrap px-1.5 py-1">{formatFileSize(file.FileSize)}</td><td className="px-1.5 py-1">{file.CreatedBy || '—'}</td><td className="whitespace-nowrap px-1.5 py-1">{formatDate(file.CreatedAt)}</td><td className="px-1.5 py-1">{file.FilePath && <a href={file.FilePath} target="_blank" rel="noopener noreferrer" aria-label={`Open ${name}`} className="text-primary hover:underline"><ExternalLink className="size-3" /></a>}</td></tr>;
           })}
         </tbody>
@@ -721,7 +735,7 @@ function AttachmentTable({ files }) {
   );
 }
 
-function ActivityList({ logs, attachments = [] }) {
+function ActivityList({ logs, attachments = [], assignedIds = [] }) {
   if (!logs.length) return <EmptyState>No activity logs found.</EmptyState>;
   return (
     <ol className="space-y-0.5">
@@ -740,7 +754,9 @@ function ActivityList({ logs, attachments = [] }) {
           ? attachments.find((file) => file.FilePath === log.NewValue || file.FileName === log.FieldName)
           : null;
         const attachmentStageTab = log.OldValue || matchedAttachment?.Tab || '';
-        const attachmentStage = attachmentStageTab ? getAttachmentStage(attachmentStageTab) : null;
+        const attachmentStage = attachmentStageTab
+          ? getAttachmentStage(attachmentStageTab, matchedAttachment || { Tab: attachmentStageTab, CreatedBy: log.CreatedBy }, assignedIds)
+          : null;
         const isDeletedAttachment = type === 'ATTACHMENT' && /delete/i.test(`${log.Comment || ''} ${log.FieldName || ''}`);
         const imagePath = type === 'ATTACHMENT' && !isDeletedAttachment && log.NewValue && isImageAttachment(log.NewValue) ? log.NewValue : '';
         const filePath = type === 'ATTACHMENT' && !isDeletedAttachment && !imagePath ? (log.NewValue || matchedAttachment?.FilePath || '') : '';

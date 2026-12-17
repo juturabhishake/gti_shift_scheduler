@@ -49,6 +49,10 @@ export default async function handler(req, res) {
         AssignedHandlerName,
         AssignedHandlerStatus,
         AssignedHandlerOrder,
+        AssignedHandlerExpectedTargetDate,
+        AssignedHandlerGivenTarget,
+        AssignedHandlerActualCompletionDate,
+        AssignedHandlerCompletionPeriod,
         ...record
       } = row;
       const key = String(record.Id ?? record.IssueNumber);
@@ -76,6 +80,10 @@ export default async function handler(req, res) {
             HandlerName: AssignedHandlerName || String(AssignedHandlerEmpId).trim(),
             Status: AssignedHandlerStatus || 'Open',
             Order: AssignedHandlerOrder != null ? Number(AssignedHandlerOrder) : null,
+            ExpectedTargetDate: AssignedHandlerExpectedTargetDate || null,
+            HandlerGivenTarget: AssignedHandlerGivenTarget || null,
+            ActualCompletionDate: AssignedHandlerActualCompletionDate || null,
+            CompletionPeriod: AssignedHandlerCompletionPeriod || null,
           });
         }
       }
@@ -95,6 +103,13 @@ export default async function handler(req, res) {
       const closedCount = handlers.filter((handler) => isDone(handler.Status)).length;
       const allDone = handlers.length > 0 && closedCount === handlers.length;
       const anyTerminated = handlers.some((handler) => String(handler.Status || '').trim().toUpperCase().includes('TERMINAT'));
+      if (!issue.ExpectedTargetDate && handlers.length) {
+        const targetDates = handlers
+          .map((h) => h.ExpectedTargetDate)
+          .filter(Boolean)
+          .sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
+        if (targetDates.length) issue.ExpectedTargetDate = targetDates[0];
+      }
       issue.HandlerStatuses = handlers;
       issue.HandlerCount = handlers.length;
       issue.HandlerClosedCount = closedCount;
