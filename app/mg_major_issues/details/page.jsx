@@ -5,7 +5,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import { createPortal } from 'react-dom';
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
+  ArrowUpDown,
   Activity,
   CalendarDays,
   Check,
@@ -34,6 +37,8 @@ import { getStoredAuth } from '@/lib/auth';
 import { useAccessCheck } from '@/lib/useAccessCheck';
 import { useAdminAccessCheck } from '@/lib/checkAdmin';
 import { useIssues } from '@/app/mg_major_issues/context/IssuesContext';
+import AssignedHeadsCard from '@/components/mg_issues/AssignedHeadsCard';
+import MultiSelectFilter from '@/components/mg_issues/MultiSelectFilter';
 import {
   formatBadgeDateTime,
   getAttachmentStage,
@@ -250,7 +255,12 @@ function IssueDetailsContent() {
   const ppcTaskStatus = String(record?.TaskCompletionStatusByPPC || '').trim().toLowerCase();
   const raisedByTaskStatus = String(record?.TaskCompletionStatusByRaisedBy || '').trim().toLowerCase();
   const allHandlersClosed = assignments.length > 0 && assignments.every((handler) => isDoneStatus(handler.status));
-  const anyHandlerTerminated = assignments.some((handler) => String(handler.status || '').trim().toLowerCase().includes('terminat'));
+  const allHandlersTerminated = assignments.length > 0 && assignments.every((handler) => String(handler.status || '').trim().toLowerCase().includes('terminat'));
+  const activeSequenceEmpId =
+    String(record?.HandlerSequenceMode || 'Individual').trim().toLowerCase() === 'sequence' &&
+    ppcSubmission === 'submitted'
+      ? assignments.find((handler) => !isDoneStatus(handler.status))?.empId || ''
+      : '';
   const isTerminalAtPpc = ['solved', 'terminated', 'rejected'].includes(ppcSubmission);
   const issueIsClosed = isTerminalAtPpc || (allHandlersClosed && isDoneStatus(ppcTaskStatus) && isDoneStatus(raisedByTaskStatus));
   const progressSteps = isTerminalAtPpc
@@ -271,8 +281,12 @@ function IssueDetailsContent() {
         },
         {
           label: 'Handler Status',
-          state: allHandlersClosed ? (anyHandlerTerminated ? 'rejected' : 'complete') : anyHandlerTerminated ? 'rejected' : ppcSubmission === 'submitted' ? 'active' : 'pending',
-          detail: `${assignments.filter((handler) => isDoneStatus(handler.status)).length}/${assignments.length} closed`,
+          state: allHandlersClosed ? (allHandlersTerminated ? 'rejected' : 'complete') : ppcSubmission === 'submitted' || assignments.length > 0 ? 'active' : 'pending',
+          detail: allHandlersClosed
+            ? (allHandlersTerminated ? 'Terminated' : 'Closed')
+            : assignments.length > 0
+              ? `In Progress (${assignments.filter((handler) => isDoneStatus(handler.status)).length}/${assignments.length})`
+              : 'Pending',
         },
         {
           label: 'PPC Status',
@@ -386,7 +400,7 @@ function IssueDetailsContent() {
 
       {activeTab === 'Overview' && (
         <div className="grid min-w-0 gap-2 xl:grid-cols-[minmax(0,1fr)_minmax(240px,0.38fr)]">
-          <div className="min-w-0 space-y-2">
+          <div className="flex min-w-0 flex-col gap-2">
             <section className="grid min-w-0 gap-2 rounded-lg border border-border bg-card p-2 sm:grid-cols-[minmax(0,1fr)_minmax(190px,0.5fr)] sm:items-start">
               <dl className="grid content-start gap-x-2.5 pl-1 sm:grid-cols-2">
                 {fields.map(([label, value]) => <DetailField key={label} label={label} value={value} wide={label === 'Description'} scrollable={label === 'Description'} />)}
@@ -461,27 +475,38 @@ function IssueDetailsContent() {
               ) : <EmptyState>No images uploaded.</EmptyState>}
             </section>
 
-            <section className="rounded-lg border border-border bg-card p-2">
+            <section className="flex flex-1 flex-col rounded-lg border border-border bg-card p-2">
               <div className="mb-1 flex items-center justify-between">
                 <h3 className="flex items-center gap-1.5 text-xs font-semibold"><Paperclip className="size-3.5 text-primary" />Attachments ({attachments.length})</h3>
                 <button type="button" onClick={() => setActiveTab('Attachments')} className="text-[11px] font-semibold text-primary hover:underline">View all</button>
               </div>
-              <AttachmentTable files={sortedAttachments} assignedIds={assignedIds} />
+              <AttachmentTable files={sortedAttachments} assignedIds={assignedIds} scrollClassName="min-h-[150px] max-h-[220px]" />
             </section>
           </div>
 
-          <aside className="flex min-w-0 flex-col gap-2 xl:min-h-0">
-            <section className="grid grid-cols-2 gap-1.5 rounded-lg border border-border bg-card p-1.5">
+          <aside className="flex min-w-0 flex-col gap-2 xl:h-0 xl:min-h-full">
+            <section className="grid shrink-0 grid-cols-2 gap-1.5 rounded-lg border border-border bg-card p-1.5">
               <SummaryItem label="Assignments" value={assignments.length} icon={Users} />
               <SummaryItem label="Activity Logs" value={logs.length} icon={Activity} />
               <SummaryItem label="Attachments" value={attachments.length} icon={Paperclip} />
               <SummaryItem label="Images" value={images.length} icon={ImageIcon} />
             </section>
-            <section className="rounded-lg border border-border bg-card p-2">
-              <h3 className="mb-1 flex items-center gap-1.5 text-xs font-semibold"><UserRound className="size-3.5 text-primary" />Assigned To ({assignments.length})</h3>
-              <AssignmentTable handlers={assignments} />
-            </section>
-            <section className="flex min-h-[200px] flex-col rounded-lg border border-border bg-card p-2 xl:min-h-0 xl:flex-1">
+            <AssignedHeadsCard
+              title={`Assigned To (${assignments.length})`}
+              assignedIds={assignedIds}
+              allUsers={allUsers}
+              handlers={handlers}
+              raisedPersonId={record?.RaisedPersonId || ''}
+              canAdd={false}
+              canRemove={false}
+              canReorder={false}
+              showTargetDate={false}
+              sequenceMode={record?.HandlerSequenceMode || 'Individual'}
+              activeSequenceEmpId={activeSequenceEmpId}
+              listClassName="max-h-40 overflow-y-auto pr-0.5"
+              className="shrink-0 rounded-lg border border-border bg-card p-2"
+            />
+            <section className="flex min-h-[180px] flex-col rounded-lg border border-border bg-card p-2 xl:min-h-0 xl:flex-1">
               <div className="mb-1 flex items-center justify-between">
                 <h3 className="flex items-center gap-1.5 text-xs font-semibold"><ClipboardList className="size-3.5 text-primary" />Activity / Tracking Log</h3>
                 <button type="button" onClick={() => setActiveTab('Activity')} className="text-[11px] font-semibold text-primary hover:underline">View all</button>
@@ -702,33 +727,339 @@ function ProgressTracker({ steps, rejected, terminalLabel = '', handlers = [] })
   );
 }
 
+function nextThreeWaySort(prev, key) {
+  if (prev.key !== key) return { key, direction: 'asc' };
+  if (prev.direction === 'asc') return { key, direction: 'desc' };
+  return { key: null, direction: 'default' };
+}
+
+function compareSortValues(a, b, direction) {
+  let cmp;
+  if (typeof a === 'number' && typeof b === 'number' && !Number.isNaN(a) && !Number.isNaN(b)) {
+    cmp = a - b;
+  } else {
+    cmp = String(a ?? '').localeCompare(String(b ?? ''), undefined, {
+      numeric: true,
+      sensitivity: 'base',
+    });
+  }
+  return direction === 'asc' ? cmp : -cmp;
+}
+
+function TableHeaderCell({ label, colKey, sortConfig, onSort, filterOptions = [], selectedFilters = [], onFilterChange }) {
+  const isSorted = sortConfig.key === colKey;
+  return (
+    <th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1 whitespace-nowrap">
+      <div className="inline-flex items-center gap-0.5">
+        <button
+          type="button"
+          onClick={() => onSort(colKey)}
+          className="inline-flex cursor-pointer items-center gap-0.5 text-left font-semibold hover:text-foreground"
+        >
+          <span>{label}</span>
+          <span className="inline-flex">
+            {isSorted ? (
+              sortConfig.direction === 'asc' ? (
+                <ArrowUp className="size-2.5 text-primary" />
+              ) : (
+                <ArrowDown className="size-2.5 text-primary" />
+              )
+            ) : (
+              <ArrowUpDown className="size-2.5 opacity-45" />
+            )}
+          </span>
+        </button>
+        {filterOptions.length > 0 && (
+          <MultiSelectFilter
+            title={label}
+            options={filterOptions}
+            selected={selectedFilters}
+            onChange={onFilterChange}
+            className={selectedFilters.length ? '' : 'h-4 border-transparent bg-transparent px-0.5 hover:border-border/60 hover:bg-muted'}
+          />
+        )}
+      </div>
+    </th>
+  );
+}
+
+const ASSIGNMENT_COLUMNS = [
+  { key: 'order', label: '#' },
+  { key: 'person', label: 'Assigned To' },
+  { key: 'expectedTargetDate', label: 'Exp. Target' },
+  { key: 'handlerGivenTarget', label: 'Given Target' },
+  { key: 'actualCompletionDate', label: 'Completed' },
+  { key: 'completionPeriod', label: 'Period' },
+  { key: 'status', label: 'Status' },
+];
+
 function AssignmentTable({ handlers }) {
+  const [sortConfig, setSortConfig] = useState({ key: null, direction: 'default' });
+  const [columnFilters, setColumnFilters] = useState({});
+
+  const normalizedRows = useMemo(
+    () =>
+      handlers.map((handler, index) => {
+        const orderNum = handler.order != null ? Number(handler.order) : index + 1;
+        const name = handler.name || handler.HandlerName || handler.Name || handler.HandlerEmpId || '—';
+        const dept = handler.department || handler.Department || handler.Position || '—';
+        const expRaw = handler.expectedTargetDate || handler.ExpectedTargetDate || null;
+        const givenRaw = handler.handlerGivenTarget || handler.HandlerGivenTarget || null;
+        const compRaw = handler.actualCompletionDate || handler.ActualCompletionDate || null;
+        const period = handler.completionPeriod || handler.CompletionPeriod || '—';
+        const status = handler.status || handler.Status || '—';
+        return {
+          raw: handler,
+          keyId: handler.Id || handler.empId || handler.HandlerEmpId || index,
+          orderNum,
+          name,
+          dept,
+          display: {
+            order: String(orderNum),
+            person: `${name} (${dept})`,
+            expectedTargetDate: formatDate(expRaw),
+            handlerGivenTarget: formatDate(givenRaw),
+            actualCompletionDate: formatDate(compRaw),
+            completionPeriod: period,
+            status,
+          },
+          sortVal: {
+            order: orderNum,
+            person: `${name} ${dept}`,
+            expectedTargetDate: expRaw ? new Date(expRaw).getTime() || 0 : 0,
+            handlerGivenTarget: givenRaw ? new Date(givenRaw).getTime() || 0 : 0,
+            actualCompletionDate: compRaw ? new Date(compRaw).getTime() || 0 : 0,
+            completionPeriod: period === '—' ? Number.POSITIVE_INFINITY : parseInt(period, 10) || period,
+            status,
+          },
+        };
+      }),
+    [handlers]
+  );
+
+  const uniqueFilterValues = useMemo(() => {
+    const map = {};
+    ASSIGNMENT_COLUMNS.forEach((col) => {
+      const vals = new Set();
+      normalizedRows.forEach((r) => {
+        const d = r.display[col.key];
+        if (d && d !== '—') vals.add(d);
+      });
+      map[col.key] = Array.from(vals).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    });
+    return map;
+  }, [normalizedRows]);
+
+  const visibleRows = useMemo(() => {
+    const activeFilters = Object.entries(columnFilters).filter(([, vals]) => vals && vals.length > 0);
+    let result = activeFilters.length
+      ? normalizedRows.filter((row) => activeFilters.every(([k, vals]) => vals.includes(row.display[k])))
+      : normalizedRows;
+    if (sortConfig.key) {
+      result = [...result].sort((a, b) =>
+        compareSortValues(a.sortVal[sortConfig.key], b.sortVal[sortConfig.key], sortConfig.direction)
+      );
+    }
+    return result;
+  }, [normalizedRows, columnFilters, sortConfig]);
+
   if (!handlers.length) return <div className="flex min-h-[100px] items-center justify-center"><EmptyState>No assignments found.</EmptyState></div>;
+
   return (
     <div className="min-h-[100px] max-h-[220px] overflow-auto overscroll-contain">
       <table className="w-full min-w-[460px] border-separate border-spacing-0 text-left text-[10px]">
-        <thead className="text-muted-foreground"><tr><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">#</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Assigned To</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Exp. Target</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Given Target</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Completed</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Period</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Status</th></tr></thead>
+        <thead className="text-muted-foreground">
+          <tr>
+            {ASSIGNMENT_COLUMNS.map((col) => (
+              <TableHeaderCell
+                key={col.key}
+                label={col.label}
+                colKey={col.key}
+                sortConfig={sortConfig}
+                onSort={(key) => setSortConfig((prev) => nextThreeWaySort(prev, key))}
+                filterOptions={uniqueFilterValues[col.key] || []}
+                selectedFilters={columnFilters[col.key] || []}
+                onFilterChange={(vals) => setColumnFilters((prev) => ({ ...prev, [col.key]: vals }))}
+              />
+            ))}
+          </tr>
+        </thead>
         <tbody className="divide-y divide-border/60">
-          {handlers.map((handler, index) => <tr key={handler.Id || handler.empId || handler.HandlerEmpId || index}><td className="px-1.5 py-1">{index + 1}</td><td className="px-1.5 py-1 font-medium">{handler.name || handler.HandlerName || handler.Name || handler.HandlerEmpId || '—'}<span className="ml-1 font-normal text-muted-foreground">({handler.department || handler.Department || handler.Position || '—'})</span></td><td className="whitespace-nowrap px-1.5 py-1">{formatDate(handler.expectedTargetDate || handler.ExpectedTargetDate)}</td><td className="whitespace-nowrap px-1.5 py-1">{formatDate(handler.handlerGivenTarget || handler.HandlerGivenTarget)}</td><td className="whitespace-nowrap px-1.5 py-1">{formatDate(handler.actualCompletionDate || handler.ActualCompletionDate)}</td><td className="whitespace-nowrap px-1.5 py-1">{handler.completionPeriod || handler.CompletionPeriod || '—'}</td><td className="px-1.5 py-1">{handler.status || handler.Status || '—'}</td></tr>)}
+          {visibleRows.length ? (
+            visibleRows.map((row) => (
+              <tr key={row.keyId}>
+                <td className="px-1.5 py-1">{row.display.order}</td>
+                <td className="px-1.5 py-1 font-medium">
+                  {row.name}
+                  <span className="ml-1 font-normal text-muted-foreground">({row.dept})</span>
+                </td>
+                <td className="whitespace-nowrap px-1.5 py-1">{row.display.expectedTargetDate}</td>
+                <td className="whitespace-nowrap px-1.5 py-1">{row.display.handlerGivenTarget}</td>
+                <td className="whitespace-nowrap px-1.5 py-1">{row.display.actualCompletionDate}</td>
+                <td className="whitespace-nowrap px-1.5 py-1">{row.display.completionPeriod}</td>
+                <td className="px-1.5 py-1">{row.display.status}</td>
+              </tr>
+            ))
+          ) : (
+            <tr>
+              <td colSpan={ASSIGNMENT_COLUMNS.length} className="px-2 py-6 text-center text-muted-foreground">
+                No matching assignments.
+                <button
+                  type="button"
+                  onClick={() => setColumnFilters({})}
+                  className="ml-1.5 font-semibold text-primary hover:underline"
+                >
+                  Reset filters
+                </button>
+              </td>
+            </tr>
+          )}
         </tbody>
       </table>
     </div>
   );
 }
 
-function AttachmentTable({ files, assignedIds = [] }) {
+const ATTACHMENT_COLUMNS = [
+  { key: 'stage', label: 'Stage' },
+  { key: 'fileName', label: 'File Name' },
+  { key: 'fileType', label: 'Type' },
+  { key: 'fileSize', label: 'Size' },
+  { key: 'createdBy', label: 'Uploaded By' },
+  { key: 'createdAt', label: 'Date' },
+];
+
+function AttachmentTable({ files, assignedIds = [], scrollClassName = 'min-h-[140px] max-h-[280px]' }) {
+  const [sortConfig, setSortConfig] = useState({ key: null, direction: 'default' });
+  const [columnFilters, setColumnFilters] = useState({});
+
+  const normalizedRows = useMemo(
+    () =>
+      files.map((file, index) => {
+        const name = file.FileName || file.FilePath?.split('/').pop() || 'Attachment';
+        const type = file.FileType || name.split('.').pop()?.toUpperCase() || 'File';
+        const stage = getAttachmentStage(file.Tab, file, assignedIds);
+        const uploadedBy = file.CreatedBy || '—';
+        const dateStr = formatDate(file.CreatedAt);
+        const sizeStr = formatFileSize(file.FileSize);
+        return {
+          raw: file,
+          keyId: file.Id || file.FilePath || index,
+          stage,
+          display: {
+            stage: stage.label,
+            fileName: name,
+            fileType: type,
+            fileSize: sizeStr,
+            createdBy: uploadedBy,
+            createdAt: dateStr,
+          },
+          sortVal: {
+            stage: stage.label,
+            fileName: name,
+            fileType: type,
+            fileSize: Number(file.FileSize || 0),
+            createdBy: uploadedBy,
+            createdAt: file.CreatedAt ? new Date(file.CreatedAt).getTime() || 0 : 0,
+          },
+        };
+      }),
+    [files, assignedIds]
+  );
+
+  const uniqueFilterValues = useMemo(() => {
+    const map = {};
+    ATTACHMENT_COLUMNS.forEach((col) => {
+      const vals = new Set();
+      normalizedRows.forEach((r) => {
+        const d = r.display[col.key];
+        if (d && d !== '—') vals.add(d);
+      });
+      map[col.key] = Array.from(vals).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    });
+    return map;
+  }, [normalizedRows]);
+
+  const visibleRows = useMemo(() => {
+    const activeFilters = Object.entries(columnFilters).filter(([, vals]) => vals && vals.length > 0);
+    let result = activeFilters.length
+      ? normalizedRows.filter((row) => activeFilters.every(([k, vals]) => vals.includes(row.display[k])))
+      : normalizedRows;
+    if (sortConfig.key) {
+      result = [...result].sort((a, b) =>
+        compareSortValues(a.sortVal[sortConfig.key], b.sortVal[sortConfig.key], sortConfig.direction)
+      );
+    }
+    return result;
+  }, [normalizedRows, columnFilters, sortConfig]);
+
   if (!files.length) return <div className="flex min-h-[140px] items-center justify-center"><EmptyState>No attachments uploaded.</EmptyState></div>;
+
   return (
-    <div className="min-h-[140px] max-h-[280px] overflow-auto overscroll-contain">
+    <div className={`${scrollClassName} overflow-auto overscroll-contain`}>
       <table className="w-full min-w-[500px] border-separate border-spacing-0 text-left text-[10px]">
-        <thead className="text-muted-foreground"><tr><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Stage</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">File Name</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Type</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Size</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Uploaded By</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1">Date</th><th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1" /></tr></thead>
+        <thead className="text-muted-foreground">
+          <tr>
+            {ATTACHMENT_COLUMNS.map((col) => (
+              <TableHeaderCell
+                key={col.key}
+                label={col.label}
+                colKey={col.key}
+                sortConfig={sortConfig}
+                onSort={(key) => setSortConfig((prev) => nextThreeWaySort(prev, key))}
+                filterOptions={uniqueFilterValues[col.key] || []}
+                selectedFilters={columnFilters[col.key] || []}
+                onFilterChange={(vals) => setColumnFilters((prev) => ({ ...prev, [col.key]: vals }))}
+              />
+            ))}
+            <th className="sticky top-0 z-10 border-b border-border bg-card px-1.5 py-1" />
+          </tr>
+        </thead>
         <tbody className="divide-y divide-border/60">
-          {files.map((file, index) => {
-            const name = file.FileName || file.FilePath?.split('/').pop() || 'Attachment';
-            const type = file.FileType || name.split('.').pop()?.toUpperCase() || 'File';
-            const stage = getAttachmentStage(file.Tab, file, assignedIds);
-            return <tr key={file.Id || file.FilePath || index}><td className="whitespace-nowrap px-1.5 py-1"><span className={`inline-flex rounded-full border px-1.5 py-0 text-[9px] font-semibold ${stage.badgeClass}`}>{stage.label}</span></td><td className="max-w-40 truncate px-1.5 py-1 font-medium" title={name}>{name}</td><td className="px-1.5 py-1">{type}</td><td className="whitespace-nowrap px-1.5 py-1">{formatFileSize(file.FileSize)}</td><td className="px-1.5 py-1">{file.CreatedBy || '—'}</td><td className="whitespace-nowrap px-1.5 py-1">{formatDate(file.CreatedAt)}</td><td className="px-1.5 py-1">{file.FilePath && <a href={file.FilePath} target="_blank" rel="noopener noreferrer" aria-label={`Open ${name}`} className="text-primary hover:underline"><ExternalLink className="size-3" /></a>}</td></tr>;
-          })}
+          {visibleRows.length ? (
+            visibleRows.map((row) => (
+              <tr key={row.keyId}>
+                <td className="whitespace-nowrap px-1.5 py-1">
+                  <span className={`inline-flex rounded-full border px-1.5 py-0 text-[9px] font-semibold ${row.stage.badgeClass}`}>
+                    {row.stage.label}
+                  </span>
+                </td>
+                <td className="max-w-40 truncate px-1.5 py-1 font-medium" title={row.display.fileName}>
+                  {row.display.fileName}
+                </td>
+                <td className="px-1.5 py-1">{row.display.fileType}</td>
+                <td className="whitespace-nowrap px-1.5 py-1">{row.display.fileSize}</td>
+                <td className="px-1.5 py-1">{row.display.createdBy}</td>
+                <td className="whitespace-nowrap px-1.5 py-1">{row.display.createdAt}</td>
+                <td className="px-1.5 py-1">
+                  {row.raw.FilePath && (
+                    <a
+                      href={row.raw.FilePath}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Open ${row.display.fileName}`}
+                      className="text-primary hover:underline"
+                    >
+                      <ExternalLink className="size-3" />
+                    </a>
+                  )}
+                </td>
+              </tr>
+            ))
+          ) : (
+            <tr>
+              <td colSpan={ATTACHMENT_COLUMNS.length + 1} className="px-2 py-6 text-center text-muted-foreground">
+                No matching attachments.
+                <button
+                  type="button"
+                  onClick={() => setColumnFilters({})}
+                  className="ml-1.5 font-semibold text-primary hover:underline"
+                >
+                  Reset filters
+                </button>
+              </td>
+            </tr>
+          )}
         </tbody>
       </table>
     </div>

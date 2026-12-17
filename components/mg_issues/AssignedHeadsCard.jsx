@@ -37,6 +37,9 @@ function initialsFor(name) {
 }
 
 export default function AssignedHeadsCard({
+  title = 'Assigned To (Multiple)',
+  className = 'rounded-lg border border-border/80 bg-background/70 p-2',
+  listClassName = '',
   assignedIds = [],
   lockedIds = [],
   allUsers = [],
@@ -135,11 +138,11 @@ export default function AssignedHeadsCard({
   }
 
   return (
-    <div className="@container rounded-lg border border-border/80 bg-background/70 p-2">
+    <div className={`@container ${className}`}>
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
           <Users className="size-3.5 text-primary" />
-          <span>Assigned To (Multiple)</span>
+          <span>{title}</span>
           {isSequence && (
             <span className="rounded-full border border-primary/25 bg-primary/10 px-1.5 py-0 text-[9px] font-semibold text-primary">
               Sequence
@@ -245,7 +248,7 @@ export default function AssignedHeadsCard({
       </div>
 
       {rows.length > 0 ? (
-        <ul className="divide-y divide-border/50">
+        <ul className={`divide-y divide-border/50 ${listClassName}`.trim()}>
           {rows.map((row, index) => (
             <li
               key={row.empId}
@@ -276,8 +279,10 @@ export default function AssignedHeadsCard({
                 setDragIndex(null);
                 setDragOverIndex(null);
               }}
-              className={`flex flex-col gap-1.5 rounded px-1 py-1.5 transition-colors first:pt-1 last:pb-0 ${
-                showTargetDate ? '@lg:flex-row @lg:items-center @lg:justify-between' : '@sm:flex-row @sm:items-center @sm:justify-between'
+              className={`flex rounded px-1 py-1.5 transition-colors first:pt-1 last:pb-0 ${
+                showTargetDate
+                  ? 'flex-col gap-1.5 @lg:flex-row @lg:items-center @lg:justify-between'
+                  : 'flex-row items-center justify-between gap-1.5'
               } ${
                 dragOverIndex === index ? 'bg-primary/10 ring-1 ring-primary/40' : ''
               } ${dragIndex === index ? 'opacity-50' : ''}`}
@@ -304,10 +309,10 @@ export default function AssignedHeadsCard({
                 </p>
               </div>
               <div
-                className={`flex flex-wrap items-center justify-between gap-1.5 pl-7 ${
+                className={`flex items-center gap-1.5 ${
                   showTargetDate
-                    ? '@lg:shrink-0 @lg:flex-nowrap @lg:justify-end @lg:pl-0'
-                    : '@sm:shrink-0 @sm:flex-nowrap @sm:justify-end @sm:pl-0'
+                    ? 'flex-wrap justify-between pl-7 @lg:shrink-0 @lg:flex-nowrap @lg:justify-end @lg:pl-0'
+                    : 'shrink-0 justify-end'
                 }`}
               >
                 <div className="flex shrink-0 items-center gap-1">

@@ -38,6 +38,7 @@ export const navItems = [
     title: "MG Major Issues",
     url: "#",
     icon: AlertTriangle,
+    defaultOpen: true,
     items: [
       { title: "Form", url: "/mg_major_issues/form", icon: FilePlus },
       { title: "My History", url: "/mg_major_issues/history", icon: History },

@@ -173,6 +173,19 @@ export default function MgIssuesDataGrid({
         }
         return '—';
       }
+      if (key === 'TaskCompletionStatusByHandler') {
+        const handlers = Array.isArray(row.HandlerStatuses) ? row.HandlerStatuses : [];
+        if (handlers.length === 0) return row.TaskCompletionStatusByHandler || '—';
+        const isDone = (s) => ['CLOSED', 'TERMINATED', 'TERMINATE'].includes(String(s || '').trim().toUpperCase());
+        const doneCount = handlers.filter((h) => isDone(h.Status)).length;
+        if (doneCount === handlers.length) {
+          const allTerminated = handlers.every((h) =>
+            String(h.Status || '').trim().toUpperCase().includes('TERMINAT')
+          );
+          return allTerminated ? 'Terminated' : 'Closed';
+        }
+        return 'In Progress';
+      }
       if (key === 'HandlerSummary') {
         const handlers = Array.isArray(row.HandlerStatuses) ? row.HandlerStatuses : [];
         if (handlers.length === 0) return row.TaskCompletionStatusByHandler || '—';

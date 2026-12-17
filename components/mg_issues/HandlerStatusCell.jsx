@@ -10,7 +10,7 @@ export default function HandlerStatusCell({ row, allUsers = [] }) {
   const closeTimer = useRef(null);
   const isDone = (status) => ['CLOSED', 'TERMINATED', 'TERMINATE'].includes(String(status || '').trim().toUpperCase());
   const closedCount = handlers.filter((handler) => isDone(handler.Status)).length;
-  const anyTerminated = handlers.some((handler) => String(handler.Status || '').trim().toUpperCase().includes('TERMINAT'));
+  const allTerminated = handlers.length > 0 && handlers.every((handler) => String(handler.Status || '').trim().toUpperCase().includes('TERMINAT'));
 
   useEffect(() => () => clearTimeout(closeTimer.current), []);
 
@@ -65,8 +65,8 @@ export default function HandlerStatusCell({ row, allUsers = [] }) {
   }
 
   const status = closedCount === handlers.length
-    ? (anyTerminated ? 'Terminated' : 'Closed')
-    : 'Pending';
+    ? (allTerminated ? 'Terminated' : 'Closed')
+    : 'In Progress';
 
   return (
     <>
@@ -85,7 +85,7 @@ export default function HandlerStatusCell({ row, allUsers = [] }) {
             ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
             : status === 'Terminated'
               ? 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300'
-              : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+              : 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300'
         }`}>
           {status}
         </span>

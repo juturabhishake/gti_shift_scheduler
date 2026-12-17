@@ -62,7 +62,7 @@ function ExpandedItem({ item, pathname, onNavigate }) {
   const hasChildren = !!item.items?.length;
   const active = isActive(pathname, item);
   const activeInTree = hasChildren && isInActiveTree(pathname, item);
-  const [open, setOpen] = useState(activeInTree);
+  const [open, setOpen] = useState(Boolean(item.defaultOpen || activeInTree));
   const [prevActiveInTree, setPrevActiveInTree] = useState(activeInTree);
 
   if (activeInTree !== prevActiveInTree) {

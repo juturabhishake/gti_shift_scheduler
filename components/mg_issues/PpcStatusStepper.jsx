@@ -58,7 +58,7 @@ export default function PpcStatusStepper({ row }) {
     const anyHandlerActive = handlers.some((h) =>
       ['CLOSED', 'TERMINATED', 'TERMINATE', 'IN PROGRESS'].includes(String(h.Status || '').trim().toUpperCase())
     );
-    const anyHandlerTerminated = handlers.some(
+    const allHandlersTerminated = handlers.length > 0 && handlers.every(
       (h) => String(h.Status || '').trim().toUpperCase().includes('TERMINAT')
     );
 
@@ -113,18 +113,18 @@ export default function PpcStatusStepper({ row }) {
       id: 'handlerStatus',
       title: '3. Handler Status',
       status: handlers.length
-        ? `${closedHandlers}/${handlers.length} Completed`
+        ? allHandlersClosed
+          ? (allHandlersTerminated ? `Terminated (${closedHandlers}/${handlers.length})` : `Closed (${closedHandlers}/${handlers.length})`)
+          : `In Progress (${closedHandlers}/${handlers.length})`
         : submissionKey === 'SUBMITTED'
           ? 'Pending'
           : 'Unassigned',
       state:
-        anyHandlerTerminated
-          ? 'rejected'
-          : allHandlersClosed
-            ? 'complete'
-            : submissionKey === 'SUBMITTED' || anyHandlerActive
-              ? 'progress'
-              : 'pending',
+        allHandlersClosed
+          ? (allHandlersTerminated ? 'rejected' : 'complete')
+          : submissionKey === 'SUBMITTED' || anyHandlerActive || handlers.length > 0
+            ? 'progress'
+            : 'pending',
       updatedBy: handlers.length
         ? handlers.map((h) => `${h.HandlerName}: ${h.Status}`).join(', ')
         : updatedBy,
